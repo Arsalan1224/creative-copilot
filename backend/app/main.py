@@ -18,13 +18,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     langfuse = get_langfuse()
-    app.state.redis = Redis.from_url(get_settings().redis_url)
+    settings = get_settings()
+    app.state.redis = Redis.from_url(settings.redis_url) if settings.uses_redis else None
     app.state.pool = create_pool()
     # Don't block startup on the database; /health reports it if it is down.
     await app.state.pool.open(wait=False)
     yield
     await app.state.pool.close()
-    await app.state.redis.aclose()
+    if app.state.redis:
+        await app.state.redis.aclose()
     await get_engine().dispose()
     if langfuse:
         langfuse.shutdown()

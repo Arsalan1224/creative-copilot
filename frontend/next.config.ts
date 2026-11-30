@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-// "standalone" produces a small self-contained server for the Docker image.
-const config: NextConfig = { output: "standalone" };
+// "export" builds plain files that any static host can serve: no Node server needed.
+const config: NextConfig = { output: "export" };
 
 export default config;

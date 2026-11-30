@@ -6,10 +6,6 @@ RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:24-alpine
-WORKDIR /app
-ENV NODE_ENV=production HOSTNAME=0.0.0.0 PORT=3000
-COPY --from=build /app/.next/standalone ./
-COPY --from=build /app/.next/static ./.next/static
-USER node
-CMD ["node", "server.js"]
+# The build is plain files, so a small web server (running as non-root) is enough.
+FROM nginxinc/nginx-unprivileged:alpine
+COPY --from=build /app/out /usr/share/nginx/html

@@ -16,6 +16,9 @@ class Settings(BaseSettings):
 
     database_url: str = "postgresql://copilot:copilot@db:5432/copilot"
     redis_url: str = "redis://redis:6379/0"
+    # Job queue. Unset = Redis. On Vercel: vercel:// and vercel-runtime-cache://
+    celery_broker_url: str | None = None
+    celery_result_backend: str | None = None
 
     # Both providers can stay configured; this picks which one answers.
     llm_provider: Literal["gemini", "openai_compatible"] = "gemini"
@@ -46,6 +49,18 @@ class Settings(BaseSettings):
     @property
     def sqlalchemy_url(self) -> str:
         return self.psycopg_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    @property
+    def broker_url(self) -> str:
+        return self.celery_broker_url or self.redis_url
+
+    @property
+    def result_backend_url(self) -> str:
+        return self.celery_result_backend or self.redis_url
+
+    @property
+    def uses_redis(self) -> bool:
+        return self.broker_url.startswith(("redis://", "rediss://"))
 
     @property
     def chat_model(self) -> str | None:

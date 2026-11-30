@@ -38,3 +38,18 @@ def test_tracing_is_off_without_keys_and_warns_once(monkeypatch, caplog):
     finally:
         langfuse_client.get_langfuse.cache_clear()
     assert caplog.text.count("tracing is off") == 1
+
+
+def test_queue_defaults_to_redis_and_can_be_hosted():
+    local = Settings(celery_broker_url=None, celery_result_backend=None, redis_url="redis://r:1/0")
+    assert (local.broker_url, local.result_backend_url) == ("redis://r:1/0", "redis://r:1/0")
+    assert local.uses_redis
+
+    hosted = Settings(
+        celery_broker_url="vercel://", celery_result_backend="vercel-runtime-cache://"
+    )
+    assert (hosted.broker_url, hosted.result_backend_url) == (
+        "vercel://",
+        "vercel-runtime-cache://",
+    )
+    assert not hosted.uses_redis
