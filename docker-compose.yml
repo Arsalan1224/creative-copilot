@@ -4,9 +4,7 @@ name: creative-copilot
 # backend/app/config.py apply, which match the services below.
 x-backend: &backend
   image: creative-copilot-backend
-  build:
-    context: ./backend
-    target: dev
+  build: ./backend
   env_file:
     - path: .env
       required: false

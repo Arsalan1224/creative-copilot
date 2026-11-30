@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build --target dev -t backend ./backend
+      - run: docker build -t backend ./backend
       - run: docker run --rm backend ruff check --no-cache .
       - run: docker run --rm backend ruff format --check --no-cache .
       - run: docker run --rm backend pytest -p no:cacheprovider
