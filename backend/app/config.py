@@ -1,0 +1,73 @@
+"""All settings, read from environment variables (see .env.example)."""
+
+from functools import lru_cache
+from typing import Literal
+
+from pydantic import SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    # Blank variables count as unset, so a half-filled .env still works.
+    model_config = SettingsConfigDict(env_ignore_empty=True, extra="ignore")
+
+    app_env: str = "local"
+    cors_origins: str = "http://localhost:3000"
+
+    database_url: str = "postgresql://copilot:copilot@db:5432/copilot"
+    redis_url: str = "redis://redis:6379/0"
+
+    # Both providers can stay configured; this picks which one answers.
+    llm_provider: Literal["gemini", "openai_compatible"] = "gemini"
+
+    gemini_api_key: SecretStr | None = None
+    gemini_chat_model: str = "gemini-3.5-flash-lite"
+    gemini_judge_model: str = "gemini-3.5-flash-lite"
+    thinking_level: Literal["minimal", "low", "medium", "high"] = "medium"
+
+    openai_compatible_base_url: str | None = None
+    openai_compatible_api_key: SecretStr | None = None
+    openai_compatible_chat_model: str | None = None
+    openai_compatible_judge_model: str | None = None
+
+    embedding_provider: Literal["gemini", "local"] = "gemini"
+    embedding_model: str = "gemini-embedding-001"
+    embedding_dim: int = 768
+
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: SecretStr | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+
+    @property
+    def psycopg_url(self) -> str:
+        """Plain libpq URL. Some hosts hand out the older postgres:// scheme."""
+        return self.database_url.replace("postgres://", "postgresql://", 1)
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        return self.psycopg_url.replace("postgresql://", "postgresql+psycopg://", 1)
+
+    @property
+    def chat_model(self) -> str | None:
+        if self.llm_provider == "gemini":
+            return self.gemini_chat_model
+        return self.openai_compatible_chat_model
+
+    @property
+    def judge_model(self) -> str | None:
+        if self.llm_provider == "gemini":
+            return self.gemini_judge_model
+        return self.openai_compatible_judge_model or self.openai_compatible_chat_model
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
+
+    @property
+    def tracing_enabled(self) -> bool:
+        return bool(self.langfuse_public_key and self.langfuse_secret_key)
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

@@ -1,0 +1,26 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# Same images and commands as local development. No API keys are needed.
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build --target dev -t backend ./backend
+      - run: docker run --rm backend ruff check --no-cache .
+      - run: docker run --rm backend ruff format --check --no-cache .
+      - run: docker run --rm backend pytest -p no:cacheprovider
+
+  frontend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build ./frontend

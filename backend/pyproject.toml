@@ -1,0 +1,42 @@
+[project]
+name = "creative-copilot"
+version = "0.1.0"
+description = "Chat agent over ad performance data and uploaded marketing documents"
+requires-python = "==3.12.*"
+dependencies = [
+    "alembic",
+    "celery[redis]",
+    "fastapi",
+    "langchain",
+    "langchain-google-genai",
+    "langchain-openai",
+    "langfuse",
+    "psycopg[binary,pool]",
+    "pydantic-settings",
+    "redis",
+    "sqlalchemy[asyncio]",
+    "uvicorn",
+]
+
+[dependency-groups]
+dev = ["httpx", "pytest", "pytest-asyncio", "ruff"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.ruff.lint.isort]
+# Our migrations folder has the same name as the library.
+known-third-party = ["alembic"]
+
+[tool.pytest.ini_options]
+asyncio_default_fixture_loop_scope = "function"
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]
