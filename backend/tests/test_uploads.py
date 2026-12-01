@@ -32,7 +32,7 @@ def queued(monkeypatch):
 @pytest_asyncio.fixture
 async def client(db, queued):
     transport = httpx.ASGITransport(app=create_app())
-    headers = {"Origin": ORIGIN}
+    headers = {"Origin": ORIGIN, "X-Visitor-Id": str(uuid4())}
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", headers=headers
     ) as client:
@@ -175,6 +175,21 @@ async def test_a_known_file_does_not_count_as_an_upload(client, queued, monkeypa
     assert (await client.delete(f"/uploads/{document}")).status_code == 204
     # removing it does not give the upload back
     assert (await send(client, "a.txt", b"hello")).status_code == 429
+
+
+async def test_another_file_with_the_same_name_gets_a_number(client):
+    async def names():
+        return sorted(d["filename"] for d in (await client.get("/uploads")).json())
+
+    assert (await send(client, "guide.txt", b"first")).json()["filename"] == "guide.txt"
+    assert (await send(client, "GUIDE.txt", b"second")).json()["filename"] == "GUIDE (2).txt"
+    assert (await send(client, "guide (2).txt", b"third")).json()["filename"] == "guide (3).txt"
+    # The same content again keeps its place.
+    assert (await send(client, "guide.txt", b"first")).json()["filename"] == "guide.txt"
+    assert (await send(client, "guide.txt", b"second")).json()["filename"] == "guide (2).txt"
+    assert await names() == ["guide (2).txt", "guide (3).txt", "guide.txt"]
+    both = await asyncio.gather(*(send(client, "new.txt", text) for text in (b"a", b"b")))
+    assert sorted(r.json()["filename"] for r in both) == ["new (2).txt", "new.txt"]
 
 
 async def test_an_upload_to_an_unknown_chat(client):

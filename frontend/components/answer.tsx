@@ -1,14 +1,11 @@
 "use client";
 
 import * as Tooltip from "@radix-ui/react-tooltip";
-import Markdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 
+import { Markdown } from "./markdown";
 import type { Citation } from "@/lib/api";
 import { linkCitations } from "@/lib/text";
 import { useChat } from "@/store/chat-store";
-
-const PLUGINS = [remarkGfm];
 
 /** While the answer is being written, its citations are numbers without details. */
 export function Answer({ text, citations }: { text: string; citations: Citation[] }) {
@@ -16,7 +13,7 @@ export function Answer({ text, citations }: { text: string; citations: Citation[
   return (
     <div className="markdown leading-relaxed break-words">
       <Markdown
-        remarkPlugins={PLUGINS}
+        text={linkCitations(text)}
         components={{
           a: ({ href, children }) =>
             href?.startsWith("#S") ? (
@@ -27,9 +24,7 @@ export function Answer({ text, citations }: { text: string; citations: Citation[
               </a>
             ),
         }}
-      >
-        {linkCitations(text)}
-      </Markdown>
+      />
     </div>
   );
 }

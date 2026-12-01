@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.config import get_settings
 from app.resources.chat import services
+from app.resources.chat.access import pseudonym
 from app.resources.chat.models import ChatTurn
 from app.resources.chat.schemas import TurnOut
 from app.resources.engine.agent import build_agent
@@ -39,8 +40,8 @@ logger = logging.getLogger(__name__)
 TURN_LIMIT_S = 120
 SAVE_LIMIT_S = 15
 FLUSH_LIMIT_S = 5
-# Every round of thinking and tools takes two steps.
-STEP_LIMIT = 24
+# One step to prepare, and two for every round of thinking and tools.
+STEP_LIMIT = 25
 PING_S = 15
 _tasks: set[asyncio.Task] = set()  # asyncio itself keeps only weak references
 
@@ -177,7 +178,7 @@ class Turn:
             as_type="agent",
             trace_id=self.trace_id,
             session_id=str(self._conversation_id),
-            user_id=str(self._visitor_id) if self._visitor_id else None,
+            user_id=pseudonym(self._visitor_id),
             tags=[settings.app_env, settings.chat_model or "no model"],
             input=self._question,
             metadata={"turn_id": str(self.id), "prompt_version": PROMPT_VERSION},
@@ -197,6 +198,8 @@ class Turn:
 
     async def _save(self, status: str, error: str | None, latency_ms: int) -> None:
         stream = self._stream
+        for reply in self._context.extra_replies:
+            stream.count(reply)
         for step in stream.timeline:
             if step.get("status") == "running":
                 step["status"] = "stopped"

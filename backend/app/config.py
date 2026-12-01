@@ -48,6 +48,9 @@ class Settings(BaseSettings):
 
     # All visitors together: they share one free AI quota.
     chat_turns_per_minute: int = 15
+    # A question is 2 to 5 AI requests, and the free plan allows 500 a day. 0 = no limit.
+    chat_turns_per_day: int = 150
+    chat_turns_per_day_and_visitor: int = 40
     # Files that need processing; a file that is already known costs nothing.
     uploads_per_hour: int = 20
     max_files_per_chat: int = 10

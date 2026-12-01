@@ -3,6 +3,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from fastapi.testclient import TestClient
 
+from app.config import Settings
 from app.main import create_app
 from app.resources.health import services
 
@@ -64,3 +65,16 @@ def test_worker_check_gives_up_after_the_timeout(monkeypatch):
     monkeypatch.setattr(services, "ping", MagicMock(delay=MagicMock(return_value=task)))
     monkeypatch.setattr(services, "WORKER_TIMEOUT_S", 0.1)
     assert make_client().post("/health/worker").status_code == 503
+
+
+@pytest.mark.parametrize(("vercel", "code"), [(True, 404), (False, 200)])
+def test_the_api_description_is_not_public(monkeypatch, vercel, code):
+    monkeypatch.setattr("app.main.get_settings", lambda: Settings(vercel=vercel))
+    client = TestClient(create_app())
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == code
+
+
+def test_the_worker_check_is_not_public(monkeypatch):
+    monkeypatch.setattr("app.main.get_settings", lambda: Settings(vercel=True))
+    assert TestClient(create_app()).post("/health/worker").status_code == 404

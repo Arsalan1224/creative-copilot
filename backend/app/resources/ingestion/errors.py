@@ -10,3 +10,7 @@ class IngestionError(Exception):
 
 class TransientIngestionError(Exception):
     """Processing may succeed later. The message is shown if every attempt fails."""
+
+
+class DocumentRemoved(Exception):
+    """The user removed the file meanwhile, so there is nothing left to do."""

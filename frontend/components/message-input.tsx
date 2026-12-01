@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowUp, Paperclip, Square } from "lucide-react";
+import * as Menu from "@radix-ui/react-dropdown-menu";
+import { ArrowUp, Paperclip, Square, Upload } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
 import { FileList } from "./file-list";
-import { ACCEPTED } from "@/lib/text";
+import { ACCEPTED, MAX_UPLOAD_MB } from "@/lib/text";
 import { useChat, useDraft } from "@/store/chat-store";
 
 const MAX_CHARS = 4000;
@@ -55,15 +56,7 @@ export function MessageInput({ busy, canStop, lastQuestionAt }: Props) {
             event.target.value = ""; // so the same file can be chosen again
           }}
         />
-        <button
-          type="button"
-          aria-label="Attach files"
-          title="Attach PDF, TXT or MD files"
-          className="rounded-xl p-2.5 text-soft hover:bg-hover"
-          onClick={() => picker.current?.click()}
-        >
-          <Paperclip size={20} />
-        </button>
+        <UploadMenu onUpload={() => picker.current?.click()} />
         <textarea
           ref={box}
           rows={1}
@@ -106,5 +99,42 @@ export function MessageInput({ busy, canStop, lastQuestionAt }: Props) {
         )}
       </form>
     </div>
+  );
+}
+
+function UploadMenu({ onUpload }: { onUpload: () => void }) {
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        type="button"
+        aria-label="Attach files"
+        className="rounded-xl p-2.5 text-soft hover:bg-hover data-[state=open]:bg-hover data-[state=open]:text-ink"
+      >
+        <Paperclip size={20} />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content
+          side="top"
+          align="start"
+          sideOffset={10}
+          collisionPadding={8}
+          className="z-40 w-72 rounded-2xl border border-line bg-panel p-1.5 shadow-lg"
+        >
+          <Menu.Item
+            onSelect={onUpload}
+            className="flex cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 outline-none data-highlighted:bg-hover"
+          >
+            <Upload size={18} className="shrink-0" />
+            <span>
+              Upload files
+              <span className="block text-xs text-soft">
+                PDF, TXT or MD, up to {MAX_UPLOAD_MB} MB each
+              </span>
+            </span>
+          </Menu.Item>
+          <p className="px-3 pt-1 pb-2 text-xs text-soft">You can also drop files on the page.</p>
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }

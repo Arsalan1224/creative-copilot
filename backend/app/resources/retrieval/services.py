@@ -33,6 +33,7 @@ _SEARCH = text(
         JOIN documents d ON d.id = cd.document_id
         JOIN chunks c ON c.document_id = d.id
         WHERE cd.conversation_id = :conversation_id AND d.status = 'ready'
+          AND (CAST(:document_id AS uuid) IS NULL OR d.id = :document_id)
     ),
     words AS (
         SELECT CAST(replace(CAST(plainto_tsquery('english', :query) AS text), '&', '|')
@@ -61,9 +62,14 @@ _SEARCH = text(
 
 
 async def search_documents(
-    session: AsyncSession, conversation_id: UUID, query: str, *, limit: int = 6
+    session: AsyncSession,
+    conversation_id: UUID,
+    query: str,
+    *,
+    document_id: UUID | None = None,
+    limit: int = 6,
 ) -> SearchResult:
-    """The best passages from the chat's own files, best first."""
+    """The best passages from the chat's own files, or from one of them, best first."""
     vector, tokens = await _embed(query)
     cutoff = get_settings().min_similarity
     with observe("find_passages", as_type="retriever", input=query) as step:
@@ -73,6 +79,7 @@ async def search_documents(
                 "vector": str(vector),
                 "query": query,
                 "conversation_id": conversation_id,
+                "document_id": document_id,
                 "candidates": CANDIDATES,
                 "rrf_k": RRF_K,
             },

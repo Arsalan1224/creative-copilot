@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 
 import { ChatRow } from "./chat-row";
 import { Logo } from "./logo";
+import { SearchChats } from "./search-dialog";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/query-client";
 import { useChat } from "@/store/chat-store";
@@ -50,6 +51,7 @@ export function Sidebar({ open, onClose }: { open: boolean; onClose: () => void 
           >
             <Plus size={18} /> New chat
           </button>
+          <SearchChats onOpen={go} />
         </div>
         <h2 className="px-5 pt-6 pb-2 text-xs font-semibold tracking-wide text-soft uppercase">
           Recent

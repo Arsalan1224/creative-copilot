@@ -72,7 +72,8 @@ export type Turn = {
   created_at: string;
 };
 
-export type Conversation = { id: string; title: string | null };
+/** A search adds the words it found, if they are in a message. */
+export type Conversation = { id: string; title: string | null; match?: string | null };
 export type ConversationDetail = Conversation & { turns: Turn[] };
 
 export type UploadedDocument = {
@@ -125,6 +126,7 @@ function sendFile(path: string, file: File, onSent: (part: number) => void) {
     body.append("file", file);
     const call = new XMLHttpRequest();
     call.open("POST", API_URL + path);
+    call.setRequestHeader("X-Visitor-Id", visitorId());
     call.responseType = "json";
     call.upload.onprogress = ({ loaded, total }) => total > 0 && onSent(loaded / total);
     call.onload = () =>
@@ -134,49 +136,58 @@ function sendFile(path: string, file: File, onSent: (part: number) => void) {
   });
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(API_URL + path, init).catch(() => {
+async function call(path: string, method = "GET", body?: object): Promise<Response> {
+  const response = await fetch(API_URL + path, {
+    method,
+    headers: jsonHeaders(),
+    body: body && JSON.stringify(body),
+  }).catch(() => {
     throw new ApiError(UNREACHABLE);
   });
   if (!response.ok) throw await toApiError(response);
+  return response;
+}
+
+async function request<T>(path: string, method?: string, body?: object): Promise<T> {
+  const response = await call(path, method, body);
   return response.status === 204 ? (undefined as T) : response.json();
 }
 
-/** A random id kept in this browser, so the list shows only its own chats. Not a login. */
-function visitorHeaders(): Record<string, string> {
+/**
+ * A random id kept in this browser. Only whoever has it can use the chats started with it.
+ * Not a login: it can't be moved to another browser or recovered.
+ */
+function visitorId(): string {
   let id = localStorage.getItem("visitor-id");
   if (!id) {
     id = crypto.randomUUID();
     localStorage.setItem("visitor-id", id);
   }
-  return { "X-Visitor-Id": id };
+  return id;
+}
+
+export function jsonHeaders(): Record<string, string> {
+  return { "X-Visitor-Id": visitorId(), "Content-Type": "application/json" };
 }
 
 const chat = (id: string) => `/conversations/${id}`;
 
 export const api = {
-  listConversations: () =>
-    request<Conversation[]>("/conversations", { headers: visitorHeaders() }),
-  createConversation: () =>
-    request<Conversation>("/conversations", { method: "POST", headers: visitorHeaders() }),
+  listConversations: () => request<Conversation[]>("/conversations"),
+  searchConversations: (words: string) =>
+    request<Conversation[]>(`/conversations?q=${encodeURIComponent(words)}`),
+  createConversation: () => request<Conversation>("/conversations", "POST"),
   getConversation: (id: string) => request<ConversationDetail>(chat(id)),
   renameConversation: (id: string, title: string) =>
-    request<Conversation>(chat(id), {
-      method: "PATCH",
-      headers: { ...visitorHeaders(), "Content-Type": "application/json" },
-      body: JSON.stringify({ title }),
-    }),
-  deleteConversation: (id: string) =>
-    request<void>(chat(id), { method: "DELETE", headers: visitorHeaders() }),
+    request<Conversation>(chat(id), "PATCH", { title }),
+  deleteConversation: (id: string) => request<void>(chat(id), "DELETE"),
   listUploads: (id: string) => request<UploadedDocument[]>(`${chat(id)}/uploads`),
   getSource: (id: string, chunkId: string) => request<Source>(`${chat(id)}/sources/${chunkId}`),
   upload: (id: string, file: File, onSent: (part: number) => void) =>
     sendFile(`${chat(id)}/uploads`, file, onSent),
   removeFile: (id: string, documentId: string) =>
-    request<void>(`${chat(id)}/uploads/${documentId}`, {
-      method: "DELETE",
-      headers: visitorHeaders(),
-    }),
+    request<void>(`${chat(id)}/uploads/${documentId}`, "DELETE"),
+  getFile: async (id: string, documentId: string) =>
+    (await call(`${chat(id)}/uploads/${documentId}/file`)).blob(),
   streamUrl: (id: string) => `${API_URL}${chat(id)}/messages/stream`,
-  fileUrl: (id: string, documentId: string) => `${API_URL}${chat(id)}/uploads/${documentId}/file`,
 };

@@ -45,7 +45,7 @@ export function ChatView() {
         lastQuestionAt={turns.at(-1)?.created_at}
       />
       <p className="mt-2 text-center text-xs text-soft">
-        Demo: please don&apos;t upload private files. AI can make mistakes; check the sources.
+        Please don&apos;t upload private files. AI can make mistakes; check the sources.
       </p>
     </>
   );

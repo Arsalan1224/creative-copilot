@@ -1,20 +1,26 @@
 """Conversations and the record of their turns. Running a turn is in turns.py."""
 
+import math
+import re
 from datetime import timedelta
 from uuid import UUID
 
-from sqlalchemy import func, select, text, update
+from sqlalchemy import func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.config import get_settings
+from app.resources.chat.access import chat_not_found, pseudonym
 from app.resources.chat.models import ChatTurn, Conversation
 from app.resources.chat.schemas import ConversationDetail, ConversationOut, TurnOut
 from app.resources.uploads.services import delete_unused, lock_documents, unlink
-from app.utils.db.postgres import get_engine
+from app.utils.db.postgres import get_lock_engine
 from app.utils.errors import AppError
-from app.utils.rate_limit import use
+from app.utils.rate_limit import quota_day, use
 
 LIST_LIMIT = 50
+SEARCH_LIMIT = 20
+MATCH_CHARS = 40  # shown on each side of the words found
 TITLE_CHARS = 60
 MAX_MESSAGE_CHARS = 4000
 # pg_locks shows a lock with a 64-bit key as two halves, with objsubid 1.
@@ -48,6 +54,45 @@ async def list_recent(session: AsyncSession, visitor_id: UUID) -> list[Conversat
     return [ConversationOut.model_validate(row) for row in rows]
 
 
+async def search(session: AsyncSession, visitor_id: UUID, query: str) -> list[ConversationOut]:
+    """The visitor's chats with these words in the title, a question or an answer."""
+    query = _storable(query)
+
+    def has(column):
+        return column.icontains(query, autoescape=True)
+
+    in_turn = or_(has(ChatTurn.question), has(ChatTurn.answer))
+    rows = await session.scalars(
+        select(Conversation)
+        .where(
+            Conversation.visitor_id == visitor_id,
+            Conversation.title.is_not(None),
+            or_(
+                has(Conversation.title),
+                select(ChatTurn.id)
+                .where(ChatTurn.conversation_id == Conversation.id, in_turn)
+                .exists(),
+            ),
+        )
+        .order_by(Conversation.updated_at.desc())
+        .limit(SEARCH_LIMIT)
+    )
+    found = [ConversationOut.model_validate(row) for row in rows]
+    first_turns = await session.execute(
+        select(ChatTurn.conversation_id, ChatTurn.question, ChatTurn.answer)
+        .ext(distinct_on(ChatTurn.conversation_id))
+        .where(ChatTurn.conversation_id.in_([chat.id for chat in found]), in_turn)
+        .order_by(ChatTurn.conversation_id, ChatTurn.created_at)
+    )
+    turns = {id_: (question, answer) for id_, question, answer in first_turns}
+    for chat in found:
+        # Without one if the title already shows the words.
+        if query.lower() not in (chat.title or "").lower():
+            parts = (_around(message, query) for message in turns.get(chat.id, ()))
+            chat.match = next(filter(None, parts), None)
+    return found
+
+
 async def get_detail(session: AsyncSession, conversation_id: UUID) -> ConversationDetail:
     async with session.begin():
         conversation = await _get(session, conversation_id)
@@ -63,24 +108,22 @@ async def get_detail(session: AsyncSession, conversation_id: UUID) -> Conversati
     )
 
 
-async def rename(
-    session: AsyncSession, conversation_id: UUID, visitor_id: UUID | None, title: str
-) -> ConversationOut:
+async def rename(session: AsyncSession, conversation_id: UUID, title: str) -> ConversationOut:
     title = " ".join(_storable(title).split())
     if not title:
         raise AppError(422, "empty_title", "Please write a name first.")
     async with session.begin():
-        conversation = await _get_own(session, conversation_id, visitor_id)
+        conversation = await _get(session, conversation_id)
         conversation.title = _title(title)
     return ConversationOut.model_validate(conversation)
 
 
-async def delete(session: AsyncSession, conversation_id: UUID, visitor_id: UUID | None) -> None:
+async def delete(session: AsyncSession, conversation_id: UUID) -> None:
     """With its turns, and the files that no other chat uses. Refused while it is answering."""
     connection = await lock(conversation_id)
     try:
         async with session.begin():
-            conversation = await _get_own(session, conversation_id, visitor_id)
+            conversation = await _get(session, conversation_id)
             document_ids = await lock_documents(session, conversation_id)
             await session.delete(conversation)
             await session.flush()
@@ -89,14 +132,11 @@ async def delete(session: AsyncSession, conversation_id: UUID, visitor_id: UUID 
         await unlock(connection, conversation_id)
 
 
-async def remove_file(
-    session: AsyncSession, conversation_id: UUID, visitor_id: UUID | None, document_id: UUID
-) -> None:
+async def remove_file(session: AsyncSession, conversation_id: UUID, document_id: UUID) -> None:
     """Takes a file out of the chat, and deletes it if no other chat uses it."""
     connection = await lock(conversation_id)
     try:
         async with session.begin():
-            await _get_own(session, conversation_id, visitor_id)
             if document_id not in await lock_documents(session, conversation_id):
                 raise AppError(404, "document_not_found", "There is no such document.")
             await unlink(session, conversation_id, document_id)
@@ -121,7 +161,7 @@ async def lock(conversation_id: UUID) -> AsyncConnection:
 
     The lock belongs to the connection, so Postgres releases it if the server dies.
     """
-    connection = await get_engine().connect()
+    connection = await get_lock_engine().connect()
     try:
         await connection.execution_options(isolation_level="AUTOCOMMIT")
         free = await connection.scalar(select(func.pg_try_advisory_lock(_key(conversation_id))))
@@ -149,6 +189,7 @@ async def start_turn(session: AsyncSession, conversation_id: UUID, turn: ChatTur
     async with session.begin():
         conversation = await _get(session, conversation_id)
         await _check_rate(session)
+        await _check_day(session, conversation.visitor_id)
         await _settle(session, conversation_id)
         conversation.title = conversation.title or _title(turn.question)
         conversation.updated_at = func.now()
@@ -167,17 +208,7 @@ async def finish_turn(session: AsyncSession, turn_id: UUID, **values: object) ->
 async def _get(session: AsyncSession, conversation_id: UUID) -> Conversation:
     conversation = await session.get(Conversation, conversation_id)
     if conversation is None:
-        raise AppError(404, "conversation_not_found", "There is no such conversation.")
-    return conversation
-
-
-async def _get_own(
-    session: AsyncSession, conversation_id: UUID, visitor_id: UUID | None
-) -> Conversation:
-    """Whoever has a chat's link can read it, but only its own browser can change it."""
-    conversation = await _get(session, conversation_id)
-    if conversation.visitor_id not in (None, visitor_id):
-        raise AppError(403, "not_your_chat", "This chat was started in another browser.")
+        raise chat_not_found()
     return conversation
 
 
@@ -187,6 +218,26 @@ async def _check_rate(session: AsyncSession) -> None:
         raise AppError(
             429, "too_many_messages", "Too many questions right now. Please wait a minute."
         )
+
+
+async def _check_day(session: AsyncSession, visitor_id: UUID | None) -> None:
+    """Keeps one visitor from using up the AI quota that all of them share."""
+    settings = get_settings()
+    lasted, left = quota_day()
+    hours = math.ceil(left / timedelta(hours=1))
+    again = f"Please come back in about {hours} hour{'s' if hours > 1 else ''}."
+    limit = settings.chat_turns_per_day_and_visitor
+    if limit and visitor_id:
+        kind = f"chat_day:{pseudonym(visitor_id)}"
+        if not await use(session, kind, limit=limit, window=lasted):
+            raise AppError(
+                429,
+                "daily_limit",
+                f"You have asked {limit} questions today, the most here. {again}",
+            )
+    limit = settings.chat_turns_per_day
+    if limit and not await use(session, "chat_day", limit=limit, window=lasted):
+        raise AppError(429, "daily_limit", f"Today's questions for this demo are used up. {again}")
 
 
 async def _settle(session: AsyncSession, conversation_id: UUID) -> None:
@@ -222,6 +273,16 @@ async def _settle_dead(session: AsyncSession, conversation_id: UUID) -> None:
 def _storable(value: str) -> str:
     """Without characters that Postgres can't store."""
     return value.encode(errors="ignore").decode().replace("\x00", "")
+
+
+def _around(message: str, query: str) -> str | None:
+    """The words found in a message, with some text on each side."""
+    plain = " ".join(re.sub(r" ?\[S\d+\]|[*#`|]", "", message).split())
+    place = re.search(re.escape(query), plain, re.IGNORECASE)
+    if place is None:
+        return None
+    start, end = max(0, place.start() - MATCH_CHARS), place.end() + MATCH_CHARS
+    return f"{'…' if start else ''}{plain[start:end]}{'…' if end < len(plain) else ''}"
 
 
 def _title(question: str) -> str:

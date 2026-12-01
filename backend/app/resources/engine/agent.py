@@ -5,13 +5,14 @@ from collections.abc import Sequence
 from uuid import UUID
 
 from langchain.agents import create_agent
-from langchain.agents.middleware import ToolErrorMiddleware, wrap_model_call
+from langchain.agents.middleware import ToolErrorMiddleware
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
 from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.state import CompiledStateGraph
 from psycopg_pool import AsyncConnectionPool
 
+from app.resources.engine.memory import ChatMemory
 from app.resources.engine.prompt import system_prompt
 from app.resources.engine.tools import ToolContext, build_tools
 from app.utils.clock import today
@@ -22,11 +23,15 @@ logger = logging.getLogger(__name__)
 
 
 def build_agent(context: ToolContext, checkpointer: BaseCheckpointSaver) -> CompiledStateGraph:
+    def clean(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
+        return [context.without_removed_files(message) for message in repair(messages)]
+
+    memory = ChatMemory(get_chat_model(), clean, context.extra_replies.append)
     return create_agent(
         get_chat_model(thinking=True),
         build_tools(context),
         system_prompt=system_prompt(today()),
-        middleware=[_clean_history(context), ToolErrorMiddleware(_tool_failure)],
+        middleware=[memory, ToolErrorMiddleware(_tool_failure)],
         checkpointer=checkpointer,
     )
 
@@ -55,15 +60,6 @@ def repair(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
                     )
                 )
     return repaired
-
-
-def _clean_history(context: ToolContext):
-    @wrap_model_call
-    async def clean_history(request, handler):
-        messages = [context.without_removed_files(m) for m in repair(request.messages)]
-        return await handler(request.override(messages=messages))
-
-    return clean_history
 
 
 def _tool_failure(error: Exception, request) -> str | None:

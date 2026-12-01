@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.resources.chat.models import ConversationDocument
 from app.resources.ingestion.chunker import ChunkDraft
+from app.resources.ingestion.errors import DocumentRemoved
 from app.resources.ingestion.models import Chunk
 from app.resources.uploads.models import Document, DocumentBlob
 from app.utils.db.postgres import get_sync_engine
@@ -90,7 +91,8 @@ def _start_attempt(document_id: UUID) -> ClaimedDocument | None:
 
 
 def set_stage(document_id: UUID, stage: str) -> None:
-    _set(document_id, stage=stage)
+    if not _set(document_id, stage=stage):
+        raise DocumentRemoved
 
 
 def finish(
@@ -115,6 +117,10 @@ def finish(
         for position, (chunk, vector) in enumerate(zip(chunks, vectors, strict=True), start=1)
     ]
     with Session(get_sync_engine()) as session, session.begin():
+        # Locked, so that it can't be removed between the check and the new chunks.
+        own = select(Document.id).where(Document.id == document_id).with_for_update()
+        if session.scalar(own) is None:
+            raise DocumentRemoved
         session.execute(delete(Chunk).where(Chunk.document_id == document_id))
         session.execute(insert(Chunk), rows)
         session.execute(
@@ -208,13 +214,15 @@ def _first_chat(session: Session, document_id: UUID) -> UUID | None:
     )
 
 
-def _set(document_id: UUID, **values: object) -> None:
+def _set(document_id: UUID, **values: object) -> bool:
+    """Returns False if the document was removed."""
     with Session(get_sync_engine()) as session, session.begin():
-        session.execute(
+        result = session.execute(
             update(Document)
             .where(Document.id == document_id)
             .values(**values, updated_at=func.now())
         )
+        return result.rowcount > 0
 
 
 def _key(document_id: UUID):

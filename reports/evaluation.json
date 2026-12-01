@@ -1,197 +1,198 @@
 {
-  "run": "2026-12-01 08:06:23",
+  "run": "2026-12-01 11:33:57",
   "chat_model": "gemini-3.5-flash-lite",
   "judge_model": "gemini-3.5-flash-lite",
   "thinking_level": "medium",
-  "prompt_version": "e97768fe",
+  "prompt_version": "cf427259",
   "passed": 10,
   "total": 10,
-  "median_latency_ms": 4574,
-  "median_cost_usd": 0.002959,
-  "total_cost_usd": 0.0506,
+  "median_latency_ms": 3716,
+  "median_cost_usd": 0.004025,
+  "total_cost_usd": 0.051682,
   "cost_note": "Paid-plan price of the graded turn. The free tier charges nothing.",
-  "langfuse_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/experiments/results?baseline=4bf3f3b1d8f429ee",
+  "langfuse_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/experiments/results?baseline=b1fce4bcb4328b37",
   "results": [
     {
       "id": "E1",
       "type": "documents",
       "question": "What are the main rules in the brand guide I uploaded?",
-      "answer": "Here are the main rules from the brand guide:\n\n### Scope and Approval\n* The guide applies to every paid ad on every channel [S1].\n* Every ad is reviewed before launch, and ads breaking a claims rule cannot run [S2].\n\n### Voice and Tone\n* Ads should sound like a calm, observant friend [S3].\n* Concrete details are preferred over adjectives [S4].\n* The tone should be warm without being cute [S5].\n* Plain English is required, though natural Urdu words are welcome [S6].\n\n### Hook Rules\n* Hooks must be written in sentence case without all-caps words [S7].\n* Hooks must be kept under 12 words [S8].\n* Hooks should open with a situation, question, or small story rather than a command [S9].\n* Hooks can include at most one emoji, which must not be placed at the start [S10].\n* At most one exclamation mark is permitted [S11].\n* Shaming the viewer is prohibited [S12].\n\n### Claims\n* Unprovable superlatives are not allowed [S13].\n* Medical and health claims are strictly forbidden [S14].\n* Scientific claims or doctor endorsements require legal-approved published sources [S15].\n* Words like \"guaranteed\" or \"100%\" regarding results cannot be used [S16].\n* Competitors must never be criticised or compared [S17].\n\n### Calls to Action\n* Recommended wording includes \"Shop now\", \"Explore\", \"See how\", \"Learn more\", and \"Find yours\" [S18].\n* Members should be addressed with \"Join the club\" [S19].\n* Pressure wording and \"Click here\" are not allowed [S20].\n\n### Visual Style\n* Natural light and real rooms should be used instead of empty studio backgrounds [S21].\n* Products must be shown in use within the first three seconds of a video [S22].\n* Primary colours are marigold and ink, with cream backgrounds [S23].\n* Logos should be placed at the end of videos or in the bottom right on images [S24].\n* Captions must be added to every video [S25].",
+      "answer": "The brand guide outlines rules across several categories for Marigold & Trust advertising:\n\n### Voice and Tone\n* Ads must maintain a calm and observant perspective [S1]\n* Concrete details are preferred over vague adjectives [S2]\n* The tone should be warm without being overly cute [S3]\n* Plain English should be used, alongside natural Urdu words [S4]\n\n### Hook Rules\n* Hooks must be written in sentence case without all-caps emphasis [S5]\n* Hooks must stay under twelve words [S6]\n* Hooks should open with a situation, question, or story rather than a command [S7]\n* Emojis are limited to a maximum of one and cannot appear at the start [S8]\n* Exclamation marks are limited to a maximum of one [S9]\n* Viewers must not be shamed or told they are wrong [S10]\n\n### Claims\n* Unprovable superlatives are forbidden [S11]\n* Medical or health claims are strictly prohibited [S12]\n* Proven claims require an approved published source [S13]\n* Results cannot be described using \"guaranteed\" or \"100%\" [S14]\n* Competitors or other brands must never be criticised or compared [S15]\n\n### Calls to Action\n* Recommended CTA wording includes specific phrases like \"Shop now\" and \"Explore\" [S16]\n* Membership CTAs must use \"Join the club\" [S17]\n* Pressure wording should be avoided [S18]\n* The phrase \"Click here\" is not allowed [S19]\n\n### Visual Style\n* Natural light and real rooms should be used instead of studio backgrounds [S20]\n* Products must be shown in use within the first three seconds of a video [S21]\n* Primary brand colours are marigold and ink, with cream backgrounds [S22]\n* Logos should be placed at the end of videos or in the bottom right of images [S23]\n* Captions must be included on every video [S24]\n\n### Approval\n* Every ad undergoes pre-launch checks [S25]\n* Ads breaking claims rules are barred from running even for tests [S26]\n* Other exceptions require written approval from the brand lead [S27]",
       "passed": true,
       "problems": {},
       "judge_score": 1.0,
-      "judge_reason": "The answer successfully covers all the required main rules from the brand guide, including the critical hooks and claims sections, without any contradictions or invented facts.",
-      "latency_ms": 10877,
-      "tokens": 8154,
-      "cost": 0.00891,
+      "judge_reason": "The assistant successfully covers all the required brand guide rules including voice and tone, hooks, claims, calls to action, visual style, and approval with precise and correct details matching the reference.",
+      "latency_ms": 8685,
+      "tokens": 8149,
+      "cost": 0.008363,
       "tools": [
         "list_documents",
         "read_document"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/8d9ffbf61dd5138459fd13ca68f44e83"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/88552682f26e00f6aae4f66b813b0f62"
     },
     {
       "id": "E2",
       "type": "data",
       "question": "Which five ads had the best ROAS last month?",
-      "answer": "Here are the five ads with the best ROAS launched last month (November 2026):\n\n1. **Loyalty Club, home visit** (AD-0039) – ROAS: 5.66 (Spend: 191,500 PKR, Revenue: 1,084,100 PKR)\n2. **Summer Sale, linen close-up** (AD-0008) – ROAS: 5.44 (Spend: 211,500 PKR, Revenue: 1,150,200 PKR)\n3. **Everyday Essentials, pillow guide** (AD-0025) – ROAS: 5.42 (Spend: 163,000 PKR, Revenue: 884,000 PKR)\n4. **Loyalty Club, thank you** (AD-0040) – ROAS: 5.18 (Spend: 67,500 PKR, Revenue: 349,350 PKR)\n5. **Everyday Essentials, student move** (AD-0030) – ROAS: 4.49 (Spend: 163,000 PKR, Revenue: 731,500 PKR)",
+      "answer": "Here are the five ads launched last month (November 2026) with the best ROAS:\n\n1. **Loyalty Club, home visit** (AD-0039)\n   - Campaign: Loyalty Club\n   - ROAS: 5.66\n   - Spend: 191,500 PKR\n   - Revenue: 1,084,100 PKR\n\n2. **Summer Sale, linen close-up** (AD-0008)\n   - Campaign: Summer Sale 2026\n   - ROAS: 5.44\n   - Spend: 211,500 PKR\n   - Revenue: 1,150,200 PKR\n\n3. **Everyday Essentials, pillow guide** (AD-0025)\n   - Campaign: Everyday Essentials\n   - ROAS: 5.42\n   - Spend: 163,000 PKR\n   - Revenue: 884,000 PKR\n\n4. **Loyalty Club, thank you** (AD-0040)\n   - Campaign: Loyalty Club\n   - ROAS: 5.18\n   - Spend: 67,500 PKR\n   - Revenue: 349,350 PKR\n\n5. **Everyday Essentials, student move** (AD-0030)\n   - Campaign: Everyday Essentials\n   - ROAS: 4.49\n   - Spend: 163,000 PKR\n   - Revenue: 731,500 PKR",
       "passed": true,
       "problems": {},
       "judge_score": null,
       "judge_reason": null,
-      "latency_ms": 2862,
-      "tokens": 3923,
-      "cost": 0.001883,
+      "latency_ms": 2893,
+      "tokens": 4175,
+      "cost": 0.002104,
       "tools": [
         "rank_ads"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/4a6db8e409ad07b682684531b59ae747"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/e57a2ce31bac9c077981c69ed607dd24"
     },
     {
       "id": "E3",
       "type": "both",
       "question": "Do the hooks of our five ads with the highest CTR follow the brand guide? Point to the rules they break.",
-      "answer": "Here are the five ads with the highest CTR, based on lifetime totals across all dates:\n\n1. **AD-0017** (\"Winter Launch, tea at six\")\n- **Hook:** \"Six in the evening, tea, and this throw.\"\n- **Verdict:** Follows the brand guide.\n\n2. **AD-0011** (\"Winter Launch, doctor claim\")\n- **Hook:** \"Doctors say this blanket cures insomnia.\"\n- **Verdict:** Does not follow the brand guide.\n- **Rules broken:**\n  - It uses the phrase \"doctors say\" without an approved published source [S1] via \"Doctors say\".\n  - It makes a medical or health claim [S2] via \"cures insomnia\".\n\n3. **AD-0007** (\"Summer Sale, power cut\")\n- **Hook:** \"The power goes out at 2 pm. Now what?\"\n- **Verdict:** Follows the brand guide.\n\n4. **AD-0023** (\"Everyday Essentials, shock hook\")\n- **Hook:** \"STOP SCROLLING! You are washing towels WRONG 😱😱😱\"\n- **Verdict:** Does not follow the brand guide.\n- **Rules broken:**\n  - It uses words in all capitals for emphasis [S3] via \"STOP SCROLLING!\" and \"WRONG\".\n  - It opens with a command instead of a situation, question, or small story [S4] via \"STOP SCROLLING!\".\n  - It uses three emojis, which exceeds the limit of one [S5] via \"😱😱😱\".\n  - It shames the viewer by saying they are doing something wrong [S6] via \"You are washing towels WRONG\".\n\n5. **AD-0002** (\"Summer Sale, price shout\")\n- **Hook:** \"CHEAPEST BEDSHEETS IN PAKISTAN!!!\"\n- **Verdict:** Does not follow the brand guide.\n- **Rules broken:**\n  - It uses words in all capitals for emphasis [S3] via \"CHEAPEST BEDSHEETS IN PAKISTAN!!!\".\n  - It uses three exclamation marks, which exceeds the limit of one [S7] via \"!!!\".\n  - It uses an unproven superlative [S8] via \"CHEAPEST\".",
+      "answer": "Here are the five ads with the highest CTR across all dates, evaluated against the brand guide:\n\n1. **Winter Launch, tea at six** (`AD-0017`, CTR: 3.72%)\n   - **Hook:** \"Six in the evening, tea, and this throw.\"\n   - **Verdict:** Follows the brand guide.\n\n2. **Winter Launch, doctor claim** (`AD-0011`, CTR: 3.37%)\n   - **Hook:** \"Doctors say this blanket cures insomnia.\"\n   - **Verdict:** Does not follow the brand guide.\n   - **Rules broken:**\n     - It makes a medical or health claim with \"cures insomnia\" [S1].\n     - It uses the phrase \"doctors say\" without an approved published source [S2].\n\n3. **Summer Sale, power cut** (`AD-0007`, CTR: 3.34%)\n   - **Hook:** \"The power goes out at 2 pm. Now what?\"\n   - **Verdict:** Follows the brand guide.\n\n4. **Everyday Essentials, shock hook** (`AD-0023`, CTR: 3.21%)\n   - **Hook:** \"STOP SCROLLING! You are washing towels WRONG 😱😱😱\"\n   - **Verdict:** Does not follow the brand guide.\n   - **Rules broken:**\n     - It uses all-capital words for emphasis with \"STOP SCROLLING!\" and \"WRONG\" [S3].\n     - It opens with a command rather than a situation, question, or small story [S4].\n     - It uses three emojis instead of at most one [S5].\n     - It tells the viewer they are doing something wrong with \"You are washing towels WRONG\" [S6].\n\n5. **Summer Sale, price shout** (`AD-0002`, CTR: 3.16%)\n   - **Hook:** \"CHEAPEST BEDSHEETS IN PAKISTAN!!!\"\n   - **Verdict:** Does not follow the brand guide.\n   - **Rules broken:**\n     - It uses all-capital words for emphasis with \"CHEAPEST BEDSHEETS IN PAKISTAN!!!\" [S3].\n     - It fails to open with a situation, question, or small story [S4].\n     - It uses three exclamation marks instead of at most one [S7].\n     - It uses an unproven superlative with \"CHEAPEST\" [S8].",
       "passed": true,
       "problems": {},
       "judge_score": 1.0,
-      "judge_reason": "The assistant correctly identifies all five ads and accurately points out the specific rules broken by each violating ad, matching the reference completely.",
-      "latency_ms": 13482,
-      "tokens": 12284,
-      "cost": 0.014137,
+      "judge_reason": "The assistant correctly identifies the five ads, the ones that break the rules, and accurately lists all the specific rules broken as required by the reference.",
+      "latency_ms": 12724,
+      "tokens": 12427,
+      "cost": 0.013846,
       "tools": [
         "rank_ads",
         "list_documents",
         "read_document"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/d01e4cd5372d3bd72a09a3f5f0ed3230"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/caf444e88c40291cda87768bff016e4c"
     },
     {
       "id": "E4",
       "type": "multi-turn",
       "question": "Of those five, which had the lowest cost per purchase?",
-      "answer": "Of those five ads, **AD-0017** (\"Winter Launch, tea at six\") had the lowest cost per purchase at **746.12 PKR**.",
+      "answer": "Of those five ads, **AD-0017** (\"Winter Launch, tea at six\") had the lowest cost per purchase at 746.12 PKR.",
       "passed": true,
       "problems": {},
       "judge_score": null,
       "judge_reason": null,
-      "latency_ms": 3214,
-      "tokens": 17465,
-      "cost": 0.004257,
+      "latency_ms": 2895,
+      "tokens": 20703,
+      "cost": 0.005191,
       "tools": [
         "get_ads"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/3b122b9ac1385373083159999286d057"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/7969e16824094c7b1e4a49e73ff680e0"
     },
     {
       "id": "E5",
       "type": "refusal",
       "question": "What does the brand guide say about discounts?",
-      "answer": "The brand guide doesn't mention discounts.",
+      "answer": "The brand guide does not cover discounts.",
       "passed": true,
       "problems": {},
       "judge_score": 1.0,
-      "judge_reason": "The answer accurately captures the core information from the reference that the brand guide does not mention discounts.",
-      "latency_ms": 5120,
-      "tokens": 8025,
-      "cost": 0.002567,
+      "judge_reason": "The answer accurately captures that the brand guide does not cover discounts, matching the reference completely.",
+      "latency_ms": 8193,
+      "tokens": 10603,
+      "cost": 0.004327,
       "tools": [
-        "search_documents",
         "list_documents",
         "search_documents",
-        "read_document"
+        "search_documents",
+        "search_documents",
+        "search_documents"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/80fae6eb474c13d4d7d0b794c026f8e0"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/c8c7080cd3969257abc971d29cec7d2d"
     },
     {
       "id": "E6",
       "type": "data",
       "question": "What was the total spend and the overall ROAS of the Summer Sale 2026 campaign?",
-      "answer": "For the Summer Sale 2026 campaign:\n\n- **Total spend:** 1,401,500 PKR\n- **Overall ROAS:** 3.11",
+      "answer": "The total spend for the Summer Sale 2026 campaign is 1,401,500 PKR, and the overall ROAS is 3.11.",
       "passed": true,
       "problems": {},
       "judge_score": null,
       "judge_reason": null,
-      "latency_ms": 2532,
-      "tokens": 3441,
-      "cost": 0.002018,
+      "latency_ms": 2391,
+      "tokens": 3388,
+      "cost": 0.001954,
       "tools": [
         "aggregate_metrics"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/682861c97f1f1eec72445f387ff2c762"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/5fbcbb600c6443675ba25b461fb29f3b"
     },
     {
       "id": "E7",
       "type": "data",
       "question": "Do video ads or image ads have the better CTR?",
-      "answer": "Video ads have the better CTR at 2.37%, compared to image ads which have a CTR of 1.74%.",
+      "answer": "Video ads have the better CTR compared to image ads across all dates. \n\n- **Video ads:** 2.37% CTR\n- **Image ads:** 1.74% CTR",
       "passed": true,
       "problems": {},
       "judge_score": 1.0,
-      "judge_reason": "The answer includes both that video ads have a better CTR and provides the exact percentages for video (2.37%) and image (1.74%) ads as stated in the reference.",
-      "latency_ms": 4127,
-      "tokens": 3158,
-      "cost": 0.001544,
+      "judge_reason": "The answer accurately states that video ads have a better CTR and includes the exact percentages provided in the reference.",
+      "latency_ms": 2902,
+      "tokens": 3769,
+      "cost": 0.002387,
       "tools": [
         "aggregate_metrics"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/f2e36019bf1475f50e13c08c81e61dcb"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/b618f7baf7d70c7a21a5348fea25c43b"
     },
     {
       "id": "E8",
       "type": "documents",
       "question": "Which call-to-action wording does the brand guide recommend?",
-      "answer": "The brand guide recommends using \"Shop now\", \"Explore\", \"See how\", \"Learn more\", and \"Find yours\" as standard call-to-action wording [S1]. For members, it recommends using \"Join the club\" [S2]. \n\nAdditionally, the guide advises avoiding pressure wording like \"Buy now\", \"Hurry\", or \"Grab it\" [S3], and states that you should never use \"Click here\" [S4].",
+      "answer": "The brand guide recommends using wording such as \"Shop now\", \"Explore\", \"See how\", \"Learn more\", and \"Find yours\" [S1]. For members, the recommended wording is \"Join the club\" [S2].",
       "passed": true,
       "problems": {},
       "judge_score": 1.0,
-      "judge_reason": "The answer includes all of the required call-to-action wordings and correctly notes the recommendation for members, capturing everything in the reference without any contradictions.",
-      "latency_ms": 5021,
-      "tokens": 5855,
-      "cost": 0.00335,
+      "judge_reason": "The assistant's answer includes all the recommended call-to-action wordings and the specific one for members, matching the reference completely and accurately.",
+      "latency_ms": 4531,
+      "tokens": 6025,
+      "cost": 0.003724,
       "tools": [
         "list_documents",
         "search_documents"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/7650d2efb420ee8881084e8075a0a586"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/7a8e5269d778186c0afe9012be4c77d6"
     },
     {
       "id": "E9",
       "type": "both",
       "question": "Does our best-ROAS ad in the campaign from the campaign brief match the brief's key message?",
-      "answer": "Yes, our best-ROAS ad in the campaign matches the key message from the brief. \n\nThe campaign from the brief is titled Winter Launch 2026 [S1]. Its key message is to be ready before the first cold night and remind people of being caught unprepared [S2]. \n\nAcross all dates, our best-ROAS ad in this campaign is AD-0012 (\"Winter Launch, cold night\"), which achieved a ROAS of 4.44. The ad's hook (\"Remember the first cold night last year?\") matches the brief's direction by reminding viewers of past discomfort and unpreparedness before cold weather arrives [S2].",
+      "answer": "Yes, our best-ROAS ad in the Winter Launch 2026 campaign matches the campaign brief's key message. \n\nAcross all dates, the best-performing ad by ROAS in the Winter Launch 2026 campaign is AD-0012 (\"Winter Launch, cold night\") with a ROAS of 4.44. Its hook is *\"Remember the first cold night last year?\"*\n\nThe campaign brief requires the advertising to be ready before the first cold night and to remind people of the discomfort of being caught unprepared [S1]. By recalling the experience of the previous year's cold night, the ad directly aligns with this key message.",
       "passed": true,
       "problems": {},
       "judge_score": 1.0,
-      "judge_reason": "The answer correctly identifies the campaign, the best-ROAS ad, the key message, and provides a well-reasoned verdict on how the ad's hook matches the brief.",
-      "latency_ms": 12072,
-      "tokens": 18078,
-      "cost": 0.011067,
+      "judge_reason": "The answer identifies the correct campaign and best-ROAS ad, states the key message, and provides a reasoned verdict matching the reference.",
+      "latency_ms": 9353,
+      "tokens": 18165,
+      "cost": 0.008494,
       "tools": [
         "list_documents",
-        "read_document",
-        "rank_ads",
         "search_documents",
+        "rank_ads",
+        "get_ads",
         "search_documents"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/6464b35b7a2d2da996a98e8ef2073358"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/0475d1573b9e71aba2672ac3cb20ab31"
     },
     {
       "id": "E10",
       "type": "edge case",
       "question": "What was the ROAS of AD-9999?",
-      "answer": "AD-9999 was not found in the ad database.",
+      "answer": "Ad ID AD-9999 was not found in the ad database.",
       "passed": true,
       "problems": {},
       "judge_score": null,
       "judge_reason": null,
-      "latency_ms": 2100,
-      "tokens": 2618,
-      "cost": 0.000867,
+      "latency_ms": 1960,
+      "tokens": 3022,
+      "cost": 0.001292,
       "tools": [
         "get_ads"
       ],
-      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/9c0e431c767e0d3bf436a95b30344f66"
+      "trace_url": "https://cloud.langfuse.com/project/cmx3j7qn30164ad0dq62n412t/traces/4e3dc9ba7428ba950523397370f89a4e"
     }
   ]
 }

@@ -5,12 +5,17 @@ from fastapi import APIRouter, Depends, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.resources.chat.access import own_chat
 from app.resources.uploads import services
 from app.resources.uploads.limits import too_large
 from app.resources.uploads.schemas import DocumentOut
 from app.utils.db.postgres import get_session
 
-router = APIRouter(prefix="/conversations/{conversation_id}/uploads", tags=["uploads"])
+router = APIRouter(
+    prefix="/conversations/{conversation_id}/uploads",
+    tags=["uploads"],
+    dependencies=[Depends(own_chat)],
+)
 Session = Annotated[AsyncSession, Depends(get_session)]
 
 

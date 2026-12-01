@@ -69,6 +69,21 @@ function Panel({ title, header, children }: { title: string; header: ReactNode; 
   );
 }
 
+/** A plain link can't send the visitor's id, so the file is loaded first. */
+async function openOriginal(conversationId: string, documentId: string, page: string) {
+  const tab = window.open("", "_blank"); // now: after waiting, the browser would block it
+  if (!tab) throw new Error("Your browser blocked the new tab. Please allow pop-ups.");
+  tab.opener = null;
+  try {
+    const url = URL.createObjectURL(await api.getFile(conversationId, documentId));
+    tab.location.replace(url + page);
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (error) {
+    tab.close();
+    throw error;
+  }
+}
+
 function DocumentSource(props: { conversationId: string; citation: Citation }) {
   const { conversationId, citation } = props;
   const first = useRef<HTMLElement>(null);
@@ -84,9 +99,9 @@ function DocumentSource(props: { conversationId: string; citation: Citation }) {
   }, [source.data]);
 
   const gone = source.error instanceof ApiError && source.error.status === 404;
-  const fileUrl = api.fileUrl(conversationId, citation.document_id);
   const page =
     source.data?.media_type === "application/pdf" ? `#page=${source.data.location_start}` : "";
+  const [problem, setProblem] = useState<string | null>(null);
   const parts = source.data ? highlight(source.data.text, citation.quotes) : [];
   const firstMarked = parts.findIndex((part) => part.marked);
 
@@ -99,14 +114,22 @@ function DocumentSource(props: { conversationId: string; citation: Citation }) {
             {citation.location}
             {citation.section && ` · ${citation.section}`}
           </p>
-          <a
-            href={fileUrl + page}
-            target="_blank"
-            rel="noreferrer"
+          <button
             className="mt-1 inline-flex items-center gap-1 text-accent hover:underline"
+            onClick={() => {
+              setProblem(null);
+              openOriginal(conversationId, citation.document_id, page).catch((error: Error) =>
+                setProblem(error.message),
+              );
+            }}
           >
             Open original <ExternalLink size={13} />
-          </a>
+          </button>
+          {problem && (
+            <p role="alert" className="text-bad">
+              {problem}
+            </p>
+          )}
         </>
       }
     >

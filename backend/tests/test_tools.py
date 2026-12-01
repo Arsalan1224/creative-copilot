@@ -117,6 +117,36 @@ async def test_a_file_that_cant_be_read_whole(context, monkeypatch):
         assert reply in (await call(context, "read_document", file=file)).content
 
 
+async def test_versions_of_one_file_are_asked_about(context):
+    await add_file(context, "guide.pdf", "Write hooks in sentence case")
+    one = await call(context, "read_document", file="guide.pdf")
+    assert "versions" not in one.content
+    await add_file(context, "guide (2).pdf", "Write hooks in capitals")
+    await add_file(context, "brief.txt", "The launch is in May")
+
+    for name, args in (
+        ("list_documents", {}),
+        ("read_document", {"file": "guide (2).pdf"}),
+        ("search_documents", {"query": "hooks"}),
+    ):
+        result = (await call(context, name, **args)).content
+        assert "ask which one" in result, name
+        assert "guide.pdf (uploaded" in result
+        assert "guide (2).pdf (uploaded" in result
+    other = await call(context, "read_document", file="brief.txt")
+    assert "ask which one" not in other.content
+
+
+async def test_searching_one_file_only(context):
+    await add_file(context, "guide.pdf", "Write hooks in sentence case")
+    await add_file(context, "guide (2).pdf", "Write hooks in capitals")
+    result = await call(context, "search_documents", query="hooks", file="guide.pdf")
+    assert "sentence case" in result.content
+    assert "in capitals" not in result.content
+    missing = await call(context, "search_documents", query="hooks", file="no.pdf")
+    assert "There is no such file" in missing.content
+
+
 async def test_nothing_relevant(context):
     await add_file(context, "guide.pdf", "Write hooks in sentence case")
     result = await call(context, "search_documents", query="zebra")

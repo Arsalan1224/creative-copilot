@@ -4,9 +4,9 @@ import type { FileState } from "@/lib/files";
 
 const COLORS = { good: "text-good", waiting: "text-soft", bad: "text-bad", warn: "text-warn" };
 
-type Props = FileState & { name: string; onDismiss?: () => void };
+type Props = FileState & { name: string; onRemove?: () => void; removing?: boolean };
 
-export function FileChip({ name, state, label, detail, progress, onDismiss }: Props) {
+export function FileChip({ name, state, label, detail, progress, onRemove, removing }: Props) {
   return (
     <li className="relative max-w-full overflow-hidden rounded-xl border border-line bg-panel px-3 py-1.5 text-sm">
       <div className="flex items-center gap-2">
@@ -20,8 +20,14 @@ export function FileChip({ name, state, label, detail, progress, onDismiss }: Pr
           {(state === "bad" || state === "warn") && <CircleAlert size={13} />}
           {label}
         </span>
-        {onDismiss && (
-          <button aria-label={`Remove ${name}`} className="text-soft" onClick={onDismiss}>
+        {onRemove && (
+          <button
+            aria-label={`Remove ${name}`}
+            title="Remove from this chat"
+            disabled={removing}
+            className="-mr-1 rounded-md p-1 text-soft hover:bg-hover hover:text-ink disabled:opacity-40"
+            onClick={onRemove}
+          >
             <X size={14} />
           </button>
         )}

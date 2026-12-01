@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import logging
+import re
 import time
 from datetime import timedelta
 from urllib.parse import quote
@@ -11,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.resources.chat.access import chat_not_found
 from app.resources.chat.models import Conversation, ConversationDocument
 from app.resources.ingestion import jobs
 from app.resources.ingestion.extractor import PDF, decode
@@ -40,8 +42,9 @@ async def upload(
     media_type = check_file(filename, data)
     async with session.begin():
         if await session.get(Conversation, conversation_id) is None:
-            raise AppError(404, "conversation_not_found", "There is no such conversation.")
+            raise chat_not_found()
         document_id, start = await _store(session, filename, media_type, data)
+        filename = await _free_name(session, conversation_id, document_id, filename)
         link = {"conversation_id": conversation_id, "document_id": document_id}
         # A file uploaded again under another name gets the new name, in this chat only.
         await session.execute(
@@ -181,6 +184,29 @@ async def _store(
     if existing_id is None:  # deleted at this very moment
         return await _store(session, filename, media_type, data)
     return existing_id, False
+
+
+async def _free_name(
+    session: AsyncSession, conversation_id: UUID, document_id: UUID, filename: str
+) -> str:
+    """The name, with a number if another file of the chat has it: "guide (2).pdf"."""
+    # Locked, so that two uploads at once don't get the same name.
+    await session.execute(
+        select(Conversation.id).where(Conversation.id == conversation_id).with_for_update()
+    )
+    others = await session.scalars(
+        select(func.lower(ConversationDocument.filename)).where(
+            ConversationDocument.conversation_id == conversation_id,
+            ConversationDocument.document_id != document_id,
+        )
+    )
+    taken, number = set(others), 1
+    stem, dot, extension = filename.rpartition(".")
+    stem = re.sub(r" \(\d+\)$", "", stem)
+    while filename.lower() in taken:
+        number += 1
+        filename = f"{stem} ({number}){dot}{extension}"
+    return filename
 
 
 async def _check_limits(session: AsyncSession, conversation_id: UUID, *, processing: bool) -> None:

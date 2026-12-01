@@ -74,6 +74,12 @@ class TurnStream:
                 elif isinstance(message, ToolMessage):
                     yield self._tool_end(message)
 
+    def count(self, message: AIMessage) -> None:
+        usage = message.usage_metadata or {}
+        self.input_tokens += usage.get("input_tokens", 0)
+        self.output_tokens += usage.get("output_tokens", 0)
+        self.cached_tokens += usage.get("input_token_details", {}).get("cache_read", 0)
+
     def finish(self) -> Iterator[Event]:
         if self._last is None or self._last.tool_calls or not self._last.text.strip():
             reason = str((self._last and self._last.response_metadata.get("finish_reason")) or "")
@@ -83,10 +89,7 @@ class TurnStream:
 
     def _reply(self, message: AIMessage) -> Iterator[Event]:
         self._last = message
-        usage = message.usage_metadata or {}
-        self.input_tokens += usage.get("input_tokens", 0)
-        self.output_tokens += usage.get("output_tokens", 0)
-        self.cached_tokens += usage.get("input_token_details", {}).get("cache_read", 0)
+        self.count(message)
         if not message.tool_calls:
             return
         if self._streaming:

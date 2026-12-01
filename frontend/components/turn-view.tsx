@@ -26,7 +26,7 @@ export function SavedTurnView({ turn, canRetry }: { turn: Turn; canRetry: boolea
       {turn.status === "running" && <p className="text-soft">Still answering…</p>}
       <Used timeline={turn.timeline} citations={turn.citations} />
       <Answer text={turn.answer} citations={turn.citations} />
-      <Sources sources={evidenceOf(turn)} />
+      {turn.answer && <Sources sources={evidenceOf(turn)} />}
       {problem && <Problem message={problem} question={canRetry ? turn.question : undefined} />}
       {turn.latency_ms !== null && (
         <div className="flex items-center gap-3 text-xs text-soft">

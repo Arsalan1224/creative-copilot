@@ -154,6 +154,9 @@ class Evaluator:
                 async with _session() as session:
                     return await turns.start(session, pool, conversation_id, message)
             except AppError as error:
+                if error.code == "daily_limit":
+                    self.stopped = error.message
+                    raise NotReady(error.message) from error
                 if error.code != "too_many_messages":  # our own limit, shared with the live app
                     raise
                 await asyncio.sleep(10)
@@ -213,7 +216,7 @@ async def clean_up(evaluator: Evaluator) -> None:
     async with create_pool() as pool:
         for conversation_id in evaluator.conversations:
             async with _session() as session:
-                await chat.delete(session, conversation_id, None)
+                await chat.delete(session, conversation_id)
             await forget(pool, conversation_id)
     await get_engine().dispose()
 

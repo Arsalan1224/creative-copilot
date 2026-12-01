@@ -12,6 +12,8 @@ class ConversationOut(BaseModel):
     title: str | None
     created_at: datetime
     updated_at: datetime
+    # When found by a search: the words around it, if it was found in a message.
+    match: str | None = None
 
 
 class TurnOut(BaseModel):

@@ -7,7 +7,7 @@ import { FileChip } from "./file-chip";
 import { api, type UploadedDocument } from "@/lib/api";
 import { describeFile, describePending, isWaiting } from "@/lib/files";
 import { keys } from "@/lib/query-client";
-import { useChat, useLiveTurn } from "@/store/chat-store";
+import { useChat, useLiveIn, useLiveTurn } from "@/store/chat-store";
 
 const POLL_MS = 500;
 const GIVE_UP_MS = 5 * 60_000;
@@ -19,6 +19,7 @@ export function FileList({ lastQuestionAt }: { lastQuestionAt?: string }) {
   const pending = useChat((s) => s.pending);
   const dismiss = useChat((s) => s.dismissUpload);
   const live = useLiveTurn();
+  const answering = useLiveIn(id ?? "");
   const [gaveUp, setGaveUp] = useState(false);
 
   const documents = useQuery({
@@ -46,14 +47,14 @@ export function FileList({ lastQuestionAt }: { lastQuestionAt?: string }) {
     <div className="mb-2 max-h-40 overflow-y-auto">
       <ul className="flex flex-wrap gap-2" aria-label="New files">
         {files.map((file) => (
-          <FileChip key={file.id} name={file.filename} {...describeFile(file, gaveUp)} />
+          <UploadedChip key={file.id} file={file} gaveUp={gaveUp} answering={answering} />
         ))}
         {pending.map((file) => (
           <FileChip
             key={file.key}
             name={file.name}
             {...describePending(file)}
-            onDismiss={file.error ? () => dismiss(file.key) : undefined}
+            onRemove={file.error ? () => dismiss(file.key) : undefined}
           />
         ))}
       </ul>
@@ -74,5 +75,36 @@ export function FileList({ lastQuestionAt }: { lastQuestionAt?: string }) {
         </p>
       )}
     </div>
+  );
+}
+
+type ChipProps = { file: UploadedDocument; gaveUp: boolean; answering: boolean };
+
+/** Can't be removed while the chat answers: the answer may be using it. */
+function UploadedChip({ file, gaveUp, answering }: ChipProps) {
+  const [removing, setRemoving] = useState(false);
+  const [problem, setProblem] = useState<string | null>(null);
+  const removeFile = useChat((s) => s.removeFile);
+
+  const remove = async () => {
+    setRemoving(true);
+    setProblem(null);
+    try {
+      await removeFile(file.id);
+    } catch (error) {
+      setProblem((error as Error).message);
+      setRemoving(false);
+    }
+  };
+
+  const shown = describeFile(file, gaveUp);
+  return (
+    <FileChip
+      name={file.filename}
+      {...shown}
+      {...(problem && { state: "bad" as const, detail: problem })}
+      removing={removing}
+      onRemove={answering ? undefined : remove}
+    />
   );
 }

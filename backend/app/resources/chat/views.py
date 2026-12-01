@@ -3,11 +3,12 @@ from collections.abc import AsyncIterator
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Request, status
+from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.resources.chat import services, turns
+from app.resources.chat.access import own_chat
 from app.resources.chat.schemas import (
     ConversationDetail,
     ConversationOut,
@@ -21,64 +22,65 @@ from app.resources.retrieval.services import get_source
 from app.utils.db.postgres import get_session
 
 router = APIRouter(prefix="/conversations", tags=["chat"])
+chat_router = APIRouter(
+    prefix="/conversations/{conversation_id}", tags=["chat"], dependencies=[Depends(own_chat)]
+)
 Session = Annotated[AsyncSession, Depends(get_session)]
-Visitor = Annotated[UUID | None, Header()]
+Visitor = Annotated[UUID, Header()]
 
 
 @router.post("", status_code=status.HTTP_201_CREATED)
-async def create(session: Session, x_visitor_id: Visitor = None) -> ConversationOut:
+async def create(session: Session, x_visitor_id: Visitor) -> ConversationOut:
     return await services.create(session, x_visitor_id)
 
 
 @router.get("")
 async def list_recent(
-    session: Session, x_visitor_id: Annotated[UUID, Header()]
+    session: Session,
+    x_visitor_id: Visitor,
+    q: Annotated[str, Query(max_length=100)] = "",
 ) -> list[ConversationOut]:
+    if q := q.strip():
+        return await services.search(session, x_visitor_id, q)
     return await services.list_recent(session, x_visitor_id)
 
 
-@router.get("/{conversation_id}")
+@chat_router.get("")
 async def get_detail(conversation_id: UUID, session: Session) -> ConversationDetail:
     return await services.get_detail(session, conversation_id)
 
 
-@router.patch("/{conversation_id}")
-async def rename(
-    conversation_id: UUID, body: TitleIn, session: Session, x_visitor_id: Visitor = None
-) -> ConversationOut:
-    return await services.rename(session, conversation_id, x_visitor_id, body.title)
+@chat_router.patch("")
+async def rename(conversation_id: UUID, body: TitleIn, session: Session) -> ConversationOut:
+    return await services.rename(session, conversation_id, body.title)
 
 
-@router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete(
-    conversation_id: UUID, session: Session, request: Request, x_visitor_id: Visitor = None
-) -> None:
-    await services.delete(session, conversation_id, x_visitor_id)
+@chat_router.delete("", status_code=status.HTTP_204_NO_CONTENT)
+async def delete(conversation_id: UUID, session: Session, request: Request) -> None:
+    await services.delete(session, conversation_id)
     await forget(request.app.state.pool, conversation_id)
 
 
-@router.delete("/{conversation_id}/uploads/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def remove_file(
-    conversation_id: UUID, document_id: UUID, session: Session, x_visitor_id: Visitor = None
-) -> None:
-    await services.remove_file(session, conversation_id, x_visitor_id, document_id)
+@chat_router.delete("/uploads/{document_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def remove_file(conversation_id: UUID, document_id: UUID, session: Session) -> None:
+    await services.remove_file(session, conversation_id, document_id)
 
 
-@router.get("/{conversation_id}/sources/{chunk_id}")
+@chat_router.get("/sources/{chunk_id}")
 async def source(conversation_id: UUID, chunk_id: UUID, session: Session) -> SourceContext:
     return await get_source(session, conversation_id, chunk_id)
 
 
-@router.post("/{conversation_id}/messages")
+@chat_router.post("/messages")
 async def ask(
     conversation_id: UUID, message: MessageIn, session: Session, request: Request
 ) -> TurnOut:
-    """The whole answer at once. Used by the evaluation."""
+    """The whole answer at once, for scripts and tests."""
     turn = await turns.start(session, request.app.state.pool, conversation_id, message.text)
     return await turn.wait()
 
 
-@router.post("/{conversation_id}/messages/stream")
+@chat_router.post("/messages/stream")
 async def ask_stream(
     conversation_id: UUID, message: MessageIn, session: Session, request: Request
 ) -> StreamingResponse:

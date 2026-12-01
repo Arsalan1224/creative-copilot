@@ -1,8 +1,8 @@
 "use client";
 
-import { Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 
+import { ChatMenu } from "./chat-menu";
 import { api, type Conversation } from "@/lib/api";
 import { keys, queryClient } from "@/lib/query-client";
 import { useLiveIn } from "@/store/chat-store";
@@ -14,12 +14,9 @@ type Props = {
   onDeleted: () => void;
 };
 
-const ICON =
-  "rounded-md p-1.5 text-soft hover:bg-line hover:text-ink disabled:pointer-events-none disabled:opacity-40";
-
-/** A chat in the list, with rename and delete. */
+/** A chat in the list, with a menu to rename or delete it. */
 export function ChatRow({ chat, current, onOpen, onDeleted }: Props) {
-  const [mode, setMode] = useState<"view" | "rename" | "delete">("view");
+  const [mode, setMode] = useState<"view" | "rename">("view");
   const [problem, setProblem] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const answering = useLiveIn(chat.id);
@@ -77,18 +74,6 @@ export function ChatRow({ chat, current, onOpen, onDeleted }: Props) {
           }}
           className="w-full rounded-lg border border-accent bg-page px-2.5 py-1.5"
         />
-      ) : mode === "delete" ? (
-        <div className="px-2.5 py-2">
-          <p>Delete this chat and its files?</p>
-          <div className="mt-1.5 flex gap-4 font-medium">
-            <button className="text-bad" disabled={working} onClick={remove}>
-              Delete
-            </button>
-            <button autoFocus className="text-soft" onClick={() => setMode("view")}>
-              Cancel
-            </button>
-          </div>
-        </div>
       ) : (
         <div className="flex items-center">
           <button
@@ -99,27 +84,14 @@ export function ChatRow({ chat, current, onOpen, onDeleted }: Props) {
           >
             {chat.title}
           </button>
-          <div
-            className={`flex shrink-0 pr-1 focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100 ${current ? "" : "opacity-0"}`}
-          >
-            <button
-              className={ICON}
-              aria-label={`Rename ${chat.title}`}
-              title="Rename"
-              onClick={() => setMode("rename")}
-            >
-              <Pencil size={14} />
-            </button>
-            <button
-              className={ICON}
-              aria-label={`Delete ${chat.title}`}
-              title={answering ? "Stop the answer first" : "Delete"}
-              disabled={answering}
-              onClick={() => setMode("delete")}
-            >
-              <Trash2 size={14} />
-            </button>
-          </div>
+          <ChatMenu
+            title={chat.title ?? "this chat"}
+            answering={answering}
+            working={working}
+            current={current}
+            onRename={() => setMode("rename")}
+            onDelete={remove}
+          />
         </div>
       )}
       {problem && (

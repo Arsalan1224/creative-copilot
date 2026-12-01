@@ -4,6 +4,7 @@ import { create } from "zustand";
 import {
   api,
   ApiError,
+  jsonHeaders,
   toApiError,
   type ConversationDetail,
   type Turn,
@@ -36,6 +37,7 @@ type State = {
   stop: () => void;
   upload: (files: File[]) => Promise<void>;
   dismissUpload: (key: string) => void;
+  removeFile: (documentId: string) => Promise<void>;
 };
 
 const NEW_CHAT = "new";
@@ -105,7 +107,7 @@ export const useChat = create<State>((set, get) => {
     try {
       await fetchEventSource(api.streamUrl(id), {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: jsonHeaders(),
         body: JSON.stringify({ text: question }),
         signal: controller.signal,
         openWhenHidden: true, // otherwise the question is asked again after a tab switch
@@ -231,6 +233,18 @@ export const useChat = create<State>((set, get) => {
           patchUpload(entry.key, { error: (error as Error).message });
         }
       }
+    },
+
+    removeFile: async (documentId) => {
+      const id = get().conversationId;
+      if (!id) return;
+      await api.removeFile(id, documentId);
+      if (get().conversationId === id) set({ source: null }); // it may show this file
+      queryClient.removeQueries({ queryKey: ["source", id] });
+      queryClient.setQueryData<UploadedDocument[]>(keys.uploads(id), (old = []) =>
+        old.filter((file) => file.id !== documentId),
+      );
+      await queryClient.invalidateQueries({ queryKey: keys.uploads(id) });
     },
 
     dismissUpload: (key) =>

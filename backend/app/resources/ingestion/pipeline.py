@@ -11,6 +11,7 @@ from app.resources.ingestion import jobs
 from app.resources.ingestion.chunker import chunk_lines
 from app.resources.ingestion.embedder import embed_texts
 from app.resources.ingestion.errors import (
+    DocumentRemoved,
     IngestionError,
     TimeLimitReached,
     TransientIngestionError,
@@ -32,7 +33,11 @@ def process_document(document_id: UUID) -> None:
             return
         try:
             with jobs.trace(document, document.conversation_id) as root:
-                root.update(output=_process(document))
+                try:
+                    root.update(output=_process(document))
+                except DocumentRemoved:
+                    logger.info("Document %s was removed while it was processed", document_id)
+                    root.update(output={"status": "removed"})
         except IngestionError as error:
             logger.warning("Document %s failed: %s", document_id, error)
             jobs.fail(document_id, str(error))

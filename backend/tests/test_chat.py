@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import httpx
@@ -9,7 +10,7 @@ import psycopg
 import pytest
 import pytest_asyncio
 from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, AIMessageChunk
+from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
 from langchain_core.outputs import ChatGenerationChunk
 from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.main import create_app
 from app.resources.chat import services, turns, views
+from app.resources.chat.access import pseudonym
 from app.resources.chat.models import ChatTurn
 from app.resources.engine import agent
 from app.resources.retrieval import services as retrieval
@@ -24,6 +26,7 @@ from app.resources.uploads.models import Document
 from app.utils.db.postgres import get_engine
 from app.utils.db.psycopg_pool import create_pool
 from app.utils.llm import MissingSettingError
+from app.utils.rate_limit import UsageEvent, quota_day
 from scripts.seed_ads import seed
 from tests.helpers import FakeEmbeddings, provider_error
 from tests.test_retrieval import add
@@ -97,8 +100,12 @@ async def client(db, model):
         await seed(session)
         await session.commit()
     transport = httpx.ASGITransport(app=app)
-    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+    headers = {"X-Visitor-Id": str(uuid4())}
+    async with httpx.AsyncClient(
+        transport=transport, base_url="http://test", headers=headers
+    ) as client:
         client.pool = app.state.pool
+        client.app = app
         yield client
     if turns._tasks:
         await asyncio.wait(turns._tasks, timeout=5)
@@ -389,23 +396,131 @@ async def test_the_rate_limit(client, chat, model, monkeypatch):
     assert (response.status_code, response.json()["error"]["code"]) == (429, "too_many_messages")
 
 
+DAY = "chat_turns_per_day"
+
+
+@pytest.mark.parametrize(
+    ("limits", "message"),
+    [
+        ({f"{DAY}_and_visitor": 2}, "You have asked 2 questions today"),
+        ({DAY: 2}, "Today's questions for this demo are used up"),
+    ],
+)
+async def test_the_daily_limit(client, chat, model, monkeypatch, limits, message):
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(**limits))
+    model.replies = [say("Hi.") for _ in range(3)]
+    for _ in range(2):
+        assert (await ask(client, chat))[-1][0] == "done"
+    for _ in range(2):  # a refused question is not counted
+        response = await client.post(f"/conversations/{chat}/messages/stream", json={"text": "Hi"})
+        error = response.json()["error"]
+        assert (response.status_code, error["code"]) == (429, "daily_limit")
+        assert error["message"].startswith(message)
+        assert "come back in about" in error["message"]
+    # Deleting the chat does not give questions back, and the next day starts at zero.
+    assert (await client.delete(f"/conversations/{chat}")).status_code == 204
+    chat = (await client.post("/conversations")).json()["id"]
+    url = f"/conversations/{chat}/messages"
+    assert (await client.post(url, json={"text": "Hi"})).status_code == 429
+    monkeypatch.setattr(services, "quota_day", lambda: (timedelta(0), timedelta(days=1)))
+    assert (await client.post(url, json={"text": "Hi"})).json()["status"] == "done"
+
+
+async def test_one_visitors_daily_limit_leaves_the_others_alone(client, chat, model, monkeypatch):
+    limits = Settings(chat_turns_per_day_and_visitor=1)
+    monkeypatch.setattr(services, "get_settings", lambda: limits)
+    model.replies = [say("Hi."), say("Hi.")]
+    await ask(client, chat)
+    client.headers["X-Visitor-Id"] = str(uuid4())
+    other = (await client.post("/conversations")).json()["id"]
+    assert (await ask(client, other))[-1][0] == "done"
+    async with AsyncSession(get_engine()) as session:
+        kinds = " ".join(await session.scalars(select(UsageEvent.kind)))
+    assert client.headers["X-Visitor-Id"] not in kinds
+
+
+async def test_zero_means_no_daily_limit(client, chat, model, monkeypatch):
+    limits = Settings(chat_turns_per_day=0, chat_turns_per_day_and_visitor=0)
+    monkeypatch.setattr(services, "get_settings", lambda: limits)
+    model.replies = [say("Hi.")]
+    assert (await ask(client, chat))[-1][0] == "done"
+
+
+@pytest.mark.parametrize(
+    ("now", "lasted", "left"),
+    [
+        ("2026-12-01T10:00", 2, 22),  # winter: 08:00 UTC, 13:00 in Pakistan
+        ("2026-12-01T07:59", 23.983, 0.017),
+        ("2026-07-01T07:00", 0, 24),  # summer: 07:00 UTC
+        ("2026-11-01T08:00", 1, 24),  # the clock goes back: a day of 25 hours
+    ],
+)
+def test_the_quota_day_is_googles(now, lasted, left):
+    found = quota_day(datetime.fromisoformat(now).replace(tzinfo=UTC))
+    assert [part / timedelta(hours=1) for part in found] == pytest.approx([lasted, left], abs=0.01)
+
+
+class _Slow(ScriptedModel):
+    """Calls a tool, then answers, whoever asks. Slow enough for many turns at the same time."""
+
+    async def _astream(self, messages, stop=None, run_manager=None, **_):
+        await asyncio.sleep(0.5)
+        call = [] if isinstance(messages[-1], ToolMessage) else [{**RANK, "id": uuid4().hex}]
+        text = "" if call else "Done."
+        yield ChatGenerationChunk(
+            message=AIMessageChunk(text, tool_calls=call, chunk_position="last")
+        )
+
+
+async def many_at_once(client, monkeypatch, number: int, **limits) -> list[int]:
+    settings = {"chat_turns_per_minute": 0, "chat_turns_per_day": 0} | limits
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(**settings))
+    monkeypatch.setattr(agent, "get_chat_model", lambda **_: _Slow())
+    chats = [(await client.post("/conversations")).json()["id"] for _ in range(number)]
+    responses = await asyncio.gather(
+        *(client.post(f"/conversations/{chat}/messages", json={"text": "Hi"}) for chat in chats)
+    )
+    return [r.status_code if r.is_error else r.json()["status"] for r in responses]
+
+
+async def test_more_turns_at_once_than_pooled_connections(client, monkeypatch):
+    limits = {"chat_turns_per_minute": 100, "chat_turns_per_day_and_visitor": 0}
+    assert await many_at_once(client, monkeypatch, 20, **limits) == ["done"] * 20
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"chat_turns_per_minute": 2},
+        {"chat_turns_per_minute": 100, "chat_turns_per_day_and_visitor": 2},
+        {"chat_turns_per_minute": 100, "chat_turns_per_day": 2},
+    ],
+)
+async def test_limits_hold_when_questions_come_at_once(client, monkeypatch, limits):
+    results = await many_at_once(client, monkeypatch, 6, **limits)
+    assert sorted(results, key=str) == [429] * 4 + ["done"] * 2
+
+
 async def test_the_list_shows_only_the_visitors_own_chats(client, model):
     me, someone = ({"X-Visitor-Id": str(uuid4())} for _ in range(2))
     chat = (await client.post("/conversations", headers=me)).json()["id"]
     assert (await client.get("/conversations", headers=me)).json() == []  # nothing asked yet
     model.replies = [say("Hi.")]
+    client.headers.update(me)
     await ask(client, chat, "What are the  main rules " + "x" * 100)
     (listed,) = (await client.get("/conversations", headers=me)).json()
     assert listed["id"] == chat
     assert listed["title"].startswith("What are the main rules")
     assert len(listed["title"]) == 60
     assert (await client.get("/conversations", headers=someone)).json() == []
+    del client.headers["X-Visitor-Id"]
     assert (await client.get("/conversations")).status_code == 422
+    assert (await client.post("/conversations")).status_code == 422
 
 
 @pytest.fixture
-def mine() -> dict[str, str]:
-    return {"X-Visitor-Id": str(uuid4())}
+def mine(client) -> dict[str, str]:
+    return {"X-Visitor-Id": client.headers["X-Visitor-Id"]}
 
 
 async def test_renaming_a_chat(client, mine):
@@ -418,13 +533,76 @@ async def test_renaming_a_chat(client, mine):
     assert (empty.status_code, empty.json()["error"]["code"]) == (422, "empty_title")
 
 
-async def test_only_the_own_browser_can_change_a_chat(client, mine):
-    chat = (await client.post("/conversations", headers=mine)).json()["id"]
-    url = f"/conversations/{chat}"
+async def test_searching_chats(client, model, mine):
+    async def search(q, headers=mine):
+        found = (await client.get("/conversations", params={"q": q}, headers=headers)).json()
+        return [(chat["title"], chat["match"]) for chat in found]
+
+    for title, question, answer in [
+        ("Guide", "Which rules?", "Use **sentence case** [S1], and " + "x" * 60),
+        ("Sale 100%", "Hello", "Nothing"),
+    ]:
+        chat = (await client.post("/conversations", headers=mine)).json()["id"]
+        model.replies = [say(answer)]
+        await ask(client, chat, question)
+        await client.patch(f"/conversations/{chat}", json={"title": title}, headers=mine)
+
+    assert await search(" SALE ") == [("Sale 100%", None)]
+    assert await search("which") == [("Guide", "Which rules?")]
+    ((title, match),) = await search("Sentence Case")
+    assert title == "Guide"
+    assert match.startswith("Use sentence case")
+    assert match.endswith("x…")
+    assert await search("0%") == [("Sale 100%", None)]  # not a wildcard
+    assert await search("_") == []
+    assert await search("no such words") == []
+    assert len(await search("  ")) == 2  # the whole list
+    assert await search("sale", {"X-Visitor-Id": str(uuid4())}) == []
+    too_long = await client.get("/conversations", params={"q": "x" * 101}, headers=mine)
+    assert too_long.status_code == 422
+
+
+def test_the_words_found_are_shown_without_marks():
+    answer = "## Rules\n\nUse **sentence case** [S1], please [S2]."
+    assert services._around(answer, "CASE") == "Rules Use sentence case, please."
+    assert services._around(answer, "discount") is None
+
+
+async def test_nobody_else_can_use_a_chat_at_any_address(client, chat):
+    """Every address of a chat is tried, also those added later."""
+    await add_guide(chat)
+    document = (await client.get(f"/conversations/{chat}/uploads")).json()[0]["id"]
+    ids = {"conversation_id": chat, "document_id": document, "chunk_id": str(uuid4())}
+    addresses = [
+        (method, path.format(**ids))
+        for path, operations in client.app.openapi()["paths"].items()
+        if path.startswith("/conversations/{conversation_id}")
+        for method in operations
+    ]
+    assert len(addresses) >= 11
+    own = client.headers.pop("X-Visitor-Id")
     for headers in ({}, {"X-Visitor-Id": str(uuid4())}):
-        assert (await client.patch(url, json={"title": "x"}, headers=headers)).status_code == 403
-        assert (await client.delete(url, headers=headers)).status_code == 403
-    assert (await client.get(url)).status_code == 200
+        for method, path in addresses:
+            response = await client.request(method, path, headers=headers)
+            answer = (response.status_code, response.json()["error"]["code"])
+            assert answer == (404, "conversation_not_found"), (method, path)
+    url = f"/conversations/{chat}"
+    assert (await client.get(url, headers={"X-Visitor-Id": own})).status_code == 200
+
+
+async def test_a_chat_without_an_owner_is_nobodys(client):
+    async with AsyncSession(get_engine(), expire_on_commit=False) as session:
+        chat = (await services.create(session, None)).id
+    assert (await client.get(f"/conversations/{chat}")).status_code == 404
+    del client.headers["X-Visitor-Id"]
+    assert (await client.get(f"/conversations/{chat}")).status_code == 404
+
+
+def test_the_visitor_id_is_not_sent_to_langfuse():
+    visitor = uuid4()
+    assert pseudonym(visitor) == pseudonym(visitor) != pseudonym(uuid4())
+    assert pseudonym(visitor) not in (str(visitor), visitor.hex)
+    assert pseudonym(None) is None
 
 
 async def test_deleting_a_chat_deletes_its_turns_memory_and_unused_files(
@@ -512,14 +690,11 @@ async def test_a_removed_file_is_gone_for_the_agent_too(client, chat, model):
     assert "with a situation" in shown
 
 
-async def test_a_file_is_removed_only_by_its_own_browser_and_not_while_answering(
-    client, model, mine
-):
+async def test_a_file_is_not_removed_while_answering(client, model, mine):
     chat = (await client.post("/conversations", headers=mine)).json()["id"]
     await add_guide(chat)
     document = (await client.get(f"/conversations/{chat}/uploads")).json()[0]["id"]
     url = f"/conversations/{chat}/uploads/{document}"
-    assert (await client.delete(url)).status_code == 403
     release = asyncio.Event()
 
     async def wait():

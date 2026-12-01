@@ -7,8 +7,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from app.config import get_settings
-from app.resources.chat.views import router as chat_router
+from app.resources.chat.views import chat_router
+from app.resources.chat.views import router as chats_router
 from app.resources.health.views import router as health_router
+from app.resources.health.views import worker_router
 from app.resources.uploads.limits import UploadSizeLimit
 from app.resources.uploads.views import router as uploads_router
 from app.utils.db.postgres import get_engine
@@ -37,7 +39,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="Creative Copilot API", lifespan=lifespan)
+    # Without the schema there are no /docs and /redoc either. Locally they stay on.
+    public = get_settings().vercel
+    openapi_url = None if public else "/openapi.json"
+    app = FastAPI(title="Creative Copilot API", lifespan=lifespan, openapi_url=openapi_url)
     # The last one added is the outermost: CORS headers are put on error responses too.
     app.add_middleware(UploadSizeLimit)
     app.add_middleware(UnexpectedErrors)
@@ -49,6 +54,9 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(health_router)
+    if not public:
+        app.include_router(worker_router)
+    app.include_router(chats_router)
     app.include_router(chat_router)
     app.include_router(uploads_router)
     return app

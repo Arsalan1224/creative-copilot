@@ -11,8 +11,8 @@ import {
   LoaderCircle,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import Markdown from "react-markdown";
 
+import { Markdown } from "./markdown";
 import type { Step, ToolStep } from "@/lib/api";
 import { paneTitle, stepDetails } from "@/lib/text";
 
@@ -62,7 +62,7 @@ export function ReasoningPane({ timeline, working, hasAnswer, thinkingMs, starte
           {timeline.map((step, index) =>
             step.type === "thinking" ? (
               <li key={index} className="markdown text-soft">
-                <Markdown>{step.text}</Markdown>
+                <Markdown text={step.text} />
               </li>
             ) : (
               <ToolRow key={step.id} step={step} />

@@ -10,23 +10,28 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
-from langchain_core.messages import AnyMessage, ToolMessage
+from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from langchain_core.tools import BaseTool, StructuredTool
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.resources.ads import services as ads
 from app.resources.ads.schemas import AggregateQuery, RankQuery
 from app.resources.engine.citations import Source, Sources
 from app.resources.retrieval import services as retrieval
 from app.resources.retrieval.schemas import Passage
 from app.resources.uploads import services as uploads
+from app.resources.uploads.schemas import DocumentOut
 from app.utils.db.postgres import get_engine
 
 Output = tuple[str, dict[str, Any]]
 # A longer document is searched instead: it would crowd out everything else.
 MAX_READ_CHUNKS = 20
+# The number in "guide (2).pdf"
+_NUMBER = re.compile(r" \(\d+\)(?=\.[^.]+$)")
 
 
 @dataclass
@@ -38,6 +43,8 @@ class ToolContext:
     last_ad_ids: list[str] = field(default_factory=list)
     document_ids: set[str] = field(default_factory=set)
     embedding_tokens: int = 0
+    # Model replies that are not part of the conversation, such as a summary. Their cost counts.
+    extra_replies: list[AIMessage] = field(default_factory=list)
 
     async def load(self, messages: Iterable[AnyMessage]) -> None:
         messages = list(messages)
@@ -68,6 +75,9 @@ class GetAdsInput(BaseModel):
 
 class SearchInput(BaseModel):
     query: str = Field(min_length=1, description="What to look for, in a few words.")
+    file: str | None = Field(
+        default=None, description="Search only this file. Leave empty for all files."
+    )
 
 
 class ReadInput(BaseModel):
@@ -136,7 +146,8 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             }
             for document in documents
         ]
-        return json.dumps(rows, ensure_ascii=False), {"summary": _count(len(rows), "file")}
+        text = json.dumps(rows, ensure_ascii=False) + _versions(documents)
+        return text, {"summary": _count(len(rows), "file")}
 
     async def read_document(file: str) -> Output:
         """The whole text of one short file. For summaries, and for checks against its rules."""
@@ -144,10 +155,7 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             documents = await uploads.list_documents(session, context.conversation_id)
             document = next((d for d in documents if d.filename == file), None)
             if document is None:
-                names = ", ".join(_safe(d.filename) for d in documents) or "none"
-                return f"There is no such file. Files in this chat: {names}.", {
-                    "summary": "No such file"
-                }
+                return _no_such_file(documents)
             if document.status != "ready":
                 return f"The file is {document.status}. {document.error or ''}", {
                     "summary": f"The file is {document.status}"
@@ -157,29 +165,35 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
                     "summary": "Too long, searching instead"
                 }
             passages = await retrieval.read_document(session, context.conversation_id, document.id)
-        return _found(passages)
+        return _found(passages, _versions(documents, {file}))
 
-    async def search_documents(query: str) -> Output:
+    async def search_documents(query: str, file: str | None = None) -> Output:
         """Passages from this chat's files that are about the query."""
         async with _session() as session:
             documents = await uploads.list_documents(session, context.conversation_id)
             unready = [d for d in documents if d.status != "ready"]
             if not documents:
                 return _NO_FILES
+            only = next((d for d in documents if d.filename == file), None)
+            if file and only is None:
+                return _no_such_file(documents)
             notes = "".join(
                 f"\nNot searched: {_safe(d.filename)} is {d.status}. {d.error or ''}"
                 for d in unready
             )
             if len(unready) == len(documents):
                 return f"No file can be searched yet.{notes}", {"summary": "No file is ready"}
-            result = await retrieval.search_documents(session, context.conversation_id, query)
+            result = await retrieval.search_documents(
+                session, context.conversation_id, query, document_id=only.id if only else None
+            )
         context.embedding_tokens += result.embedding_tokens
         if not result.passages:
             return f"Nothing relevant was found.{notes}", {
                 "summary": "Nothing relevant",
                 "files": [d.filename for d in documents if d.status == "ready"],
             }
-        return _found(result.passages, notes)
+        found_in = {passage.filename for passage in result.passages}
+        return _found(result.passages, notes + _versions(documents, found_in))
 
     def _found(passages: list[Passage], notes: str = "") -> Output:
         sources = [context.sources.add(passage) for passage in passages]
@@ -222,7 +236,8 @@ def label(name: str, args: dict[str, Any]) -> str:
         case "read_document":
             title = f"Reading {args.get('file', '')}"
         case "search_documents":
-            title, details = "Searching documents", [f"“{args.get('query', '')}”"]
+            title = f"Searching {args.get('file') or 'documents'}"
+            details = [f"“{args.get('query', '')}”"]
         case _:
             title = name
     return ", ".join([title, *map(str, details)])
@@ -248,6 +263,33 @@ def _session() -> AsyncSession:
 async def _no_ads(session: AsyncSession) -> Output:
     names = ", ".join(await ads.list_campaigns(session))
     return f"No ads match. Campaigns that exist: {names}.", {"summary": "No ads match"}
+
+
+def _no_such_file(documents: list[DocumentOut]) -> Output:
+    names = ", ".join(_safe(d.filename) for d in documents) or "none"
+    return f"There is no such file. Files in this chat: {names}.", {"summary": "No such file"}
+
+
+def _versions(documents: list[DocumentOut], used: set[str] | None = None) -> str:
+    """A note if files differ only in a number, such as guide.pdf and guide (2).pdf."""
+    groups: dict[str, list[DocumentOut]] = {}
+    for document in documents:  # newest first
+        groups.setdefault(_NUMBER.sub("", document.filename).lower(), []).append(document)
+    zone = ZoneInfo(get_settings().app_timezone)
+    note = ""
+    for group in groups.values():
+        if len(group) < 2 or (used is not None and not used & {d.filename for d in group}):
+            continue
+        names = ", ".join(
+            f"{_safe(d.filename)} (uploaded {d.created_at.astimezone(zone):%d %B, %H:%M})"
+            for d in group
+        )
+        note += (
+            f"\nThese files may be versions of one document, newest first: {names}. If the user "
+            "has not said which one to use, don't answer from them: ask which one, and name each "
+            "file with its upload time."
+        )
+    return note
 
 
 def _source_block(source: Source) -> str:

@@ -3,13 +3,17 @@
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.config import Settings
 from app.resources.ingestion import embedder, jobs, pipeline
-from app.resources.ingestion.errors import TimeLimitReached, TransientIngestionError
+from app.resources.ingestion.errors import (
+    DocumentRemoved,
+    TimeLimitReached,
+    TransientIngestionError,
+)
 from app.resources.ingestion.models import Chunk
 from app.resources.ingestion.pipeline import process_document
 from app.resources.uploads.models import Document, DocumentBlob
@@ -95,6 +99,31 @@ def test_only_one_worker_processes_a_document(db):
         assert first is not None
         assert second is None
     assert load(document_id).attempts == 1
+
+
+def test_a_document_removed_meanwhile_stops_without_more_embeddings(
+    db, fake_embeddings, monkeypatch, caplog
+):
+    monkeypatch.setattr(embedder, "BATCH_SIZE", 1)
+    document_id = add_document()
+    embed, calls = fake_embeddings.embed_documents, []
+
+    def remove_then_embed(texts):
+        calls.append(texts)
+        with Session(get_sync_engine()) as session, session.begin():
+            session.execute(delete(Document).where(Document.id == document_id))
+        return embed(texts)
+
+    monkeypatch.setattr(fake_embeddings, "embed_documents", remove_then_embed)
+    process_document(document_id)
+    assert len(calls) == 1
+    assert chunk_count(document_id) == 0
+    assert "unexpectedly" not in caplog.text
+
+
+def test_a_document_removed_just_before_saving(db):
+    with pytest.raises(DocumentRemoved):
+        jobs.finish(uuid4(), [], [], page_count=1, warning=None)
 
 
 def test_an_unknown_document_is_ignored(db):

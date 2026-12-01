@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { api, type UploadedDocument } from "@/lib/api";
 import { describeFile } from "@/lib/files";
-import { keys, queryClient } from "@/lib/query-client";
+import { keys } from "@/lib/query-client";
 import { useChat, useLiveIn } from "@/store/chat-store";
 
 /** All files of the open chat, and a way to remove them. */
@@ -65,10 +65,7 @@ function FileRow({ conversationId, file }: { conversationId: string; file: Uploa
 
   const remove = async () => {
     try {
-      await api.removeFile(conversationId, file.id);
-      useChat.getState().openSource(null);
-      queryClient.removeQueries({ queryKey: ["source", conversationId] });
-      queryClient.invalidateQueries({ queryKey: keys.uploads(conversationId) });
+      await useChat.getState().removeFile(file.id);
     } catch (error) {
       setProblem((error as Error).message);
       setAsking(false);
