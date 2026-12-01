@@ -3,7 +3,16 @@ import { describe, expect, it } from "vitest";
 import { applyEvent, fail, newLiveTurn, type LiveTurn } from "../lib/live-turn";
 import { calculations, evidenceOf, usedIn, usedMetrics } from "../lib/evidence";
 import { describeFile, describePending } from "../lib/files";
-import { fileProblem, highlight, linkCitations, plainAnswer, seconds } from "../lib/text";
+import {
+  fileProblem,
+  highlight,
+  linkCitations,
+  paneTitle,
+  plainAnswer,
+  seconds,
+  stepDetails,
+  usage,
+} from "../lib/text";
 
 const play = (...events: [string, any][]): LiveTurn =>
   events.reduce(
@@ -11,6 +20,38 @@ const play = (...events: [string, any][]): LiveTurn =>
     newLiveTurn("Q", 0),
   );
 const tool = { id: "t1", name: "rank_ads", label: "Ranking ads" };
+
+describe("the pane above an answer", () => {
+  const thought = [{ type: "thinking" as const, text: "Hm" }];
+  const step = { ...tool, type: "tool" as const, status: "done" as const, summary: "5 ads" };
+
+  it("says thought only if the model sent thoughts", () => {
+    expect(paneTitle(thought, false, 2000)).toBe("Thought for 2s");
+    expect(paneTitle([step], false, 2000)).toBe("Worked for 2s");
+    expect(paneTitle(thought, true, null)).toBe("Thinking…");
+    expect(paneTitle([step], true, null)).toBe("Working…");
+    expect(paneTitle([step], false, null)).toBe("Stopped");
+  });
+
+  it("shows what a step was given, without empty inputs", () => {
+    const args = { metric: "ctr", limit: 5, campaign: null, ad_ids: ["AD-1", "AD-2"], date_from: "" };
+    expect(stepDetails({ ...step, args, duration_ms: 1234 })).toEqual([
+      "metric: ctr",
+      "limit: 5",
+      "ad ids: AD-1, AD-2",
+      "took 1.23 s",
+    ]);
+    expect(stepDetails(step)).toEqual([]);
+    expect(stepDetails({ ...step, args: { ad_ids: [] } })).toEqual([]);
+  });
+
+  it("shows time, tokens and cost, as far as they are known", () => {
+    const turn = { latency_ms: 4200, input_tokens: 6882, output_tokens: 161, cost: 0.002467 };
+    expect(usage(turn)).toBe("4s · 7,043 tokens · $0.0025");
+    expect(usage({ ...turn, cost: null })).toBe("4s · 7,043 tokens");
+    expect(usage({ latency_ms: 900, input_tokens: null, output_tokens: null, cost: null })).toBe("1s");
+  });
+});
 
 describe("a live turn", () => {
   it("joins thinking texts until a tool starts", () => {

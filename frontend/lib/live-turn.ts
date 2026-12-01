@@ -42,6 +42,7 @@ export function applyEvent(turn: LiveTurn, event: string, data: any, now: number
         id: data.id,
         name: data.name,
         label: data.label,
+        args: data.args,
         status: "running",
         summary: null,
       };
@@ -50,7 +51,13 @@ export function applyEvent(turn: LiveTurn, event: string, data: any, now: number
     case "tool_end": {
       const timeline = turn.timeline.map((step) =>
         step.type === "tool" && step.id === data.id
-          ? { ...step, status: data.status, summary: data.summary, files: data.files }
+          ? {
+              ...step,
+              status: data.status,
+              summary: data.summary,
+              files: data.files,
+              duration_ms: data.duration_ms,
+            }
           : step,
       );
       return { ...turn, timeline };

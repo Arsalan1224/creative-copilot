@@ -37,6 +37,7 @@ class ToolContext:
     sources: Sources = field(default_factory=Sources)
     last_ad_ids: list[str] = field(default_factory=list)
     document_ids: set[str] = field(default_factory=set)
+    embedding_tokens: int = 0
 
     async def load(self, messages: Iterable[AnyMessage]) -> None:
         messages = list(messages)
@@ -172,6 +173,7 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             if len(unready) == len(documents):
                 return f"No file can be searched yet.{notes}", {"summary": "No file is ready"}
             result = await retrieval.search_documents(session, context.conversation_id, query)
+        context.embedding_tokens += result.embedding_tokens
         if not result.passages:
             return f"Nothing relevant was found.{notes}", {
                 "summary": "Nothing relevant",

@@ -38,12 +38,17 @@ class TurnStream:
         self.answer = ""
         self.input_tokens = 0
         self.output_tokens = 0
+        self.cached_tokens = 0
         self._last: AIMessage | None = None
         self._start_reply()
 
     @property
     def citations(self) -> list[dict[str, Any]]:
         return self._filter.citations
+
+    @property
+    def rejected_citations(self) -> list[str]:
+        return self._filter.rejected
 
     def elapsed_ms(self) -> int:
         return round((time.monotonic() - self._began) * 1000)
@@ -81,6 +86,7 @@ class TurnStream:
         usage = message.usage_metadata or {}
         self.input_tokens += usage.get("input_tokens", 0)
         self.output_tokens += usage.get("output_tokens", 0)
+        self.cached_tokens += usage.get("input_token_details", {}).get("cache_read", 0)
         if not message.tool_calls:
             return
         if self._streaming:
@@ -106,19 +112,18 @@ class TurnStream:
         failed = message.status == "error"
         artifact = message.artifact or {}
         summary = artifact.get("summary") or ("Failed" if failed else "Done")
+        started = self._started.get(message.tool_call_id, time.monotonic())
         result = {
             "status": "failed" if failed else "done",
             "summary": summary,
             "files": artifact.get("files", []),
+            "duration_ms": round((time.monotonic() - started) * 1000),
         }
         for step in self.timeline:
             if step.get("id") == message.tool_call_id:
                 # The ads behind the answer are saved with it, so the reader can check the numbers.
                 step.update(result, data=artifact.get("data"))
-        started = self._started.get(message.tool_call_id, time.monotonic())
-        duration = round((time.monotonic() - started) * 1000)
-        data = {"id": message.tool_call_id, "name": message.name, **result}
-        return Event("tool_end", data | {"duration_ms": duration})
+        return Event("tool_end", {"id": message.tool_call_id, "name": message.name, **result})
 
     def _think(self, text: str) -> Event:
         if self.timeline and self.timeline[-1]["type"] == "thinking":

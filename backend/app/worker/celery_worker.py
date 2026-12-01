@@ -36,7 +36,10 @@ else:
 
 @worker_ready.connect
 def _on_ready(**_) -> None:
-    get_langfuse()  # logs the "tracing is off" warning when keys are missing
+    # Only for the "tracing is off" warning. With keys, every child process makes its own
+    # client: the threads that send traces do not survive a fork.
+    if not _settings.tracing_enabled:
+        get_langfuse()
     from app.worker.tasks import enqueue_document
 
     try:

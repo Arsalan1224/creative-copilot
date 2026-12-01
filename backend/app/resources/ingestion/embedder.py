@@ -9,8 +9,10 @@ from app.resources.ingestion.errors import (
     TimeLimitReached,
     TransientIngestionError,
 )
+from app.utils.langfuse_client import describe, embedding_usage, observe
 from app.utils.llm import MissingSettingError, get_embeddings
 from app.utils.llm_errors import LLMProblem, classify
+from app.utils.llm_pricing import estimate_tokens
 
 BATCH_SIZE = 20
 # Waiting inside the job keeps the batches already done; a retried job starts over.
@@ -37,13 +39,18 @@ def embed_texts(
     for start in range(0, len(texts), BATCH_SIZE):
         on_progress(len(vectors))
         batch = list(texts[start : start + BATCH_SIZE])
-        result = _embed_batch(embeddings, batch, deadline)
-        _check(result, len(batch))
+        with observe("embed_chunks", as_type="embedding", input=batch) as step:
+            result = _embed_batch(embeddings, batch, deadline, step)
+            _check(result, len(batch))
+            step.update(
+                **embedding_usage(get_settings().embedding_model, estimate_tokens(batch)),
+                output={"vectors": len(result), "dimensions": get_settings().embedding_dim},
+            )
         vectors += result
     return vectors
 
 
-def _embed_batch(embeddings, batch: list[str], deadline: float) -> list[list[float]]:
+def _embed_batch(embeddings, batch: list[str], deadline: float, step) -> list[list[float]]:
     for wait_s in (*WAITS_S, None):
         try:
             return embeddings.embed_documents(batch)
@@ -57,6 +64,7 @@ def _embed_batch(embeddings, batch: list[str], deadline: float) -> list[list[flo
                 raise TransientIngestionError(
                     "The embedding service is too busy. Upload the file again in a few minutes."
                 ) from error
+            step.update(level="WARNING", status_message=f"Waited {wait_s} s: {describe(error)}")
             time.sleep(wait_s)
     raise AssertionError("unreachable")
 

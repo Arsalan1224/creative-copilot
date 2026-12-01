@@ -144,8 +144,8 @@ async def unlock(connection: AsyncConnection, conversation_id: UUID) -> None:
         await connection.close()
 
 
-async def start_turn(session: AsyncSession, conversation_id: UUID, turn: ChatTurn) -> None:
-    """Only while holding the lock."""
+async def start_turn(session: AsyncSession, conversation_id: UUID, turn: ChatTurn) -> UUID | None:
+    """Only while holding the lock. Returns the visitor who owns the chat."""
     async with session.begin():
         conversation = await _get(session, conversation_id)
         await _check_rate(session)
@@ -153,6 +153,7 @@ async def start_turn(session: AsyncSession, conversation_id: UUID, turn: ChatTur
         conversation.title = conversation.title or _title(turn.question)
         conversation.updated_at = func.now()
         session.add(turn)
+        return conversation.visitor_id
 
 
 async def finish_turn(session: AsyncSession, turn_id: UUID, **values: object) -> TurnOut:

@@ -14,7 +14,7 @@ import { useEffect, useState } from "react";
 import Markdown from "react-markdown";
 
 import type { Step, ToolStep } from "@/lib/api";
-import { seconds } from "@/lib/text";
+import { paneTitle, stepDetails } from "@/lib/text";
 
 type Props = {
   timeline: Step[];
@@ -44,7 +44,7 @@ export function ReasoningPane({ timeline, working, hasAnswer, thinkingMs, starte
           <Brain size={16} />
         )}
         <span className="font-medium">
-          {working ? "Thinking…" : thinkingMs !== null ? `Thought for ${seconds(thinkingMs)}` : "Stopped"}
+          {paneTitle(timeline, working, thinkingMs)}
         </span>
         {working && startedAt && <Timer since={startedAt} />}
         {!working && steps > 0 && (
@@ -74,18 +74,36 @@ export function ReasoningPane({ timeline, working, hasAnswer, thinkingMs, starte
   );
 }
 
+/** A click shows what the step was given and how long it took. */
 function ToolRow({ step }: { step: ToolStep }) {
+  const [open, setOpen] = useState(false);
   const Icon = step.name.includes("document") ? FileSearch : Database;
+  const details = stepDetails(step);
   return (
-    <li className="flex items-start gap-2.5">
-      <Icon size={16} className="mt-0.5 shrink-0 text-accent" />
-      <span className="min-w-0 break-words">
-        {step.label}
-        {step.summary && <span className="text-soft"> · {step.summary}</span>}
-      </span>
-      <span className="mt-0.5 ml-auto shrink-0">
-        <Status status={step.status} />
-      </span>
+    <li>
+      <button
+        aria-expanded={open}
+        disabled={details.length === 0}
+        onClick={() => setOpen(!open)}
+        className="flex w-full items-start gap-2.5 text-left enabled:hover:text-accent"
+      >
+        <Icon size={16} className="mt-0.5 shrink-0 text-accent" />
+        <span className="min-w-0 break-words">
+          {step.label}
+          {step.summary && <span className="text-soft"> · {step.summary}</span>}
+        </span>
+        <span className="mt-0.5 ml-auto shrink-0">
+          <Status status={step.status} />
+        </span>
+      </button>
+      {open && (
+        <ul className="mt-1.5 ml-6.5 flex flex-col gap-0.5 text-xs break-words text-soft">
+          <li>{step.name}</li>
+          {details.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }

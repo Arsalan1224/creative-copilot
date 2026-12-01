@@ -4,6 +4,7 @@ from celery import Task
 
 from app.resources.ingestion.errors import TransientIngestionError
 from app.resources.ingestion.pipeline import process_document
+from app.utils.langfuse_client import flush
 from app.worker.celery_worker import celery_app
 
 SOFT_TIME_LIMIT_S = 250
@@ -26,6 +27,8 @@ def ingest_document(self: Task, document_id: str) -> None:
         process_document(UUID(document_id))
     except TransientIngestionError as error:
         raise self.retry(exc=error, countdown=20 * 2**self.request.retries) from error
+    finally:
+        flush()  # the process may be stopped right after the task
 
 
 def enqueue_document(document_id: UUID) -> None:

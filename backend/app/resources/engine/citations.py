@@ -62,6 +62,7 @@ class CitationFilter:
         self._sources = sources
         self._pending = ""
         self._cited: dict[tuple[str, str | None], dict[str, Any]] = {}
+        self.rejected: list[str] = []  # for the trace
 
     @property
     def citations(self) -> list[dict[str, Any]]:
@@ -96,8 +97,11 @@ class CitationFilter:
         for number, quote in _ITEM.findall(bracket):
             source = self._sources.get(f"S{number}")
             if source is None:
+                self.rejected.append(f"S{number}: there is no such source")
                 continue
             exact = find_quote(quote, source["text"])
+            if quote and not exact:
+                self.rejected.append(f"S{number}: not in the passage: {quote}")
             number_in_answer = f"S{len(self._cited) + 1}"
             citation = self._cited.setdefault(
                 (source["id"], exact), _citation(number_in_answer, source, exact)

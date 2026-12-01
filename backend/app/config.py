@@ -58,6 +58,10 @@ class Settings(BaseSettings):
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "https://cloud.langfuse.com"
 
+    # Set by Vercel itself.
+    vercel: bool = False
+    vercel_git_commit_sha: str | None = None
+
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024

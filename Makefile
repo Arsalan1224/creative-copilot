@@ -1,4 +1,4 @@
-.PHONY: up down logs test lint seed sample-docs smoke
+.PHONY: up down logs test lint seed sample-docs smoke eval
 
 up:
 	docker compose up --build
@@ -23,3 +23,6 @@ sample-docs:
 
 smoke:
 	docker compose run --rm api python -m scripts.smoke_test
+
+eval:
+	docker compose run --rm api python -m app.resources.evaluation.runner

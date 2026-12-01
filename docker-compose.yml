@@ -47,6 +47,10 @@ services:
     <<: *backend
     ports:
       - "8000:8000"
+    volumes:
+      # For the evaluation only
+      - ./sample_data:/sample_data:ro
+      - ./reports:/reports
     depends_on: &ready
       db: { condition: service_healthy }
       redis: { condition: service_healthy }

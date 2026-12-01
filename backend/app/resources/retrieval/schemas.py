@@ -17,6 +17,7 @@ class SearchResult(BaseModel):
     passages: list[Passage]
     # How close the best candidate was, even if it was not close enough to be returned.
     best_similarity: float | None
+    embedding_tokens: int = 0
 
 
 class SourceContext(BaseModel):

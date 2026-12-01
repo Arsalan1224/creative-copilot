@@ -1,3 +1,5 @@
+import type { Step, ToolStep, Turn } from "./api";
+
 /** [S3] becomes a link that the answer renders as a chip. */
 export function linkCitations(answer: string): string {
   return answer.replace(/\[S(\d+)\](?!\()/g, "[$1](#S$1)");
@@ -28,6 +30,38 @@ export function highlight(text: string, quotes: string[]): { text: string; marke
   }
   if (position < text.length) parts.push({ text: text.slice(position), marked: false });
   return parts;
+}
+
+/** What the pane is called: "Thought" only if the model sent its thoughts. */
+export function paneTitle(timeline: Step[], working: boolean, thinkingMs: number | null): string {
+  const thought = timeline.some((step) => step.type === "thinking");
+  if (working) return thought ? "Thinking…" : "Working…";
+  if (thinkingMs === null) return "Stopped";
+  return `${thought ? "Thought" : "Worked"} for ${seconds(thinkingMs)}`;
+}
+
+/** The inputs of a step and how long it took, one line each. */
+export function stepDetails(step: ToolStep): string[] {
+  const lines = Object.entries(step.args ?? {})
+    .filter(([, value]) => value !== null && value !== "" && String(value) !== "")
+    .map(([name, value]) => {
+      const text = Array.isArray(value) ? value.join(", ") : String(value);
+      return `${name.replaceAll("_", " ")}: ${text}`;
+    });
+  if (step.duration_ms !== undefined) lines.push(`took ${(step.duration_ms / 1000).toFixed(2)} s`);
+  return lines;
+}
+
+/** Time, tokens and cost of an answer. */
+export function usage(turn: Pick<Turn, "latency_ms" | "input_tokens" | "output_tokens" | "cost">) {
+  const tokens = (turn.input_tokens ?? 0) + (turn.output_tokens ?? 0);
+  return [
+    turn.latency_ms !== null && seconds(turn.latency_ms),
+    tokens > 0 && `${tokens.toLocaleString("en")} tokens`,
+    turn.cost !== null && turn.cost > 0 && `$${turn.cost.toFixed(4)}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function seconds(ms: number): string {

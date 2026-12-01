@@ -2,6 +2,7 @@
 
 import logging
 import time
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.exc import InterfaceError, OperationalError
@@ -15,6 +16,7 @@ from app.resources.ingestion.errors import (
     TransientIngestionError,
 )
 from app.resources.ingestion.extractor import extract
+from app.utils.langfuse_client import observe
 
 logger = logging.getLogger(__name__)
 # The worker stops a task after 300 s; this leaves time to record the reason.
@@ -29,7 +31,8 @@ def process_document(document_id: UUID) -> None:
         if document is None:
             return
         try:
-            _process(document)
+            with jobs.trace(document, document.conversation_id) as root:
+                root.update(output=_process(document))
         except IngestionError as error:
             logger.warning("Document %s failed: %s", document_id, error)
             jobs.fail(document_id, str(error))
@@ -43,10 +46,31 @@ def process_document(document_id: UUID) -> None:
             jobs.fail(document_id, "Something went wrong while processing this file.")
 
 
-def _process(document: jobs.ClaimedDocument) -> None:
+def _process(document: jobs.ClaimedDocument) -> dict[str, Any]:
+    """Returns the result in short, for the trace."""
     deadline = time.monotonic() + TIME_LIMIT_S
-    extraction = extract(document.data, document.media_type)
-    chunks = chunk_lines(extraction.lines)
+    with observe("extract_text", input={"file": document.filename}) as step:
+        extraction = extract(document.data, document.media_type)
+        step.update(
+            output={
+                "pages": extraction.page_count,
+                "lines": len(extraction.lines),
+                "warning": extraction.warning,
+            }
+        )
+    with observe("split_into_chunks", input={"lines": len(extraction.lines)}) as step:
+        chunks = chunk_lines(extraction.lines)
+        step.update(
+            output=[
+                {
+                    "section": chunk.section,
+                    "from": chunk.location_start,
+                    "to": chunk.location_end,
+                    "characters": len(chunk.text),
+                }
+                for chunk in chunks
+            ]
+        )
     if len(chunks) > MAX_CHUNKS:
         raise IngestionError(
             "This document is too long to process. Split it into smaller files and upload those."
@@ -57,14 +81,16 @@ def _process(document: jobs.ClaimedDocument) -> None:
         lambda done: jobs.set_stage(document.id, f"embedding {done}/{len(chunks)}"),
     )
     jobs.set_stage(document.id, "saving")
-    jobs.finish(
-        document.id,
-        chunks,
-        vectors,
-        page_count=extraction.page_count,
-        warning=extraction.warning,
-    )
+    with observe("save_chunks", input={"chunks": len(chunks)}):
+        jobs.finish(
+            document.id,
+            chunks,
+            vectors,
+            page_count=extraction.page_count,
+            warning=extraction.warning,
+        )
     logger.info("Document %s is ready with %s chunks", document.id, len(chunks))
+    return {"status": "ready", "chunks": len(chunks), "warning": extraction.warning}
 
 
 def _try_again(document: jobs.ClaimedDocument, error: Exception) -> None:

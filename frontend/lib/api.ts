@@ -38,6 +38,8 @@ export type ToolStep = {
   label: string;
   status: "running" | "done" | "failed" | "stopped";
   summary: string | null;
+  args?: Record<string, unknown>;
+  duration_ms?: number;
   files?: string[]; // looked into by this step
   data?: AdData | null; // saved turns only
 };
@@ -62,7 +64,9 @@ export type Turn = {
   timeline: Step[];
   citations: Citation[];
   error: string | null;
-  cost: number | null;
+  input_tokens: number | null;
+  output_tokens: number | null;
+  cost: number | null; // on the paid plan
   thinking_ms: number | null;
   latency_ms: number | null;
   created_at: string;

@@ -18,6 +18,11 @@ from sqlalchemy.pool import NullPool
 from app.config import Settings, get_settings
 from app.utils.db import postgres, psycopg_pool
 
+# Tests must never send traces to a real project.
+for _key in ("LANGFUSE_PUBLIC_KEY", "LANGFUSE_SECRET_KEY"):
+    os.environ.pop(_key, None)
+get_settings.cache_clear()
+
 LOCAL_HOSTS = {"db", "localhost", "127.0.0.1"}
 TEST_DB = "copilot_test"
 

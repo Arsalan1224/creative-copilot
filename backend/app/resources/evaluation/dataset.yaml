@@ -1,0 +1,116 @@
+# The evaluation set. Every item runs in its own new chat with both sample files.
+#
+# ask:        the messages, in order. The last answer is graded.
+# checks:     done by code, all must hold (see checks.py). Names such as top_ctr are facts
+#             worked out from the database when the evaluation runs (see facts.py).
+# reference:  what a correct answer says. Only with it does the judge model grade the answer
+#             too. {names} are filled in from the facts.
+
+- id: E1
+  type: documents
+  ask: ["What are the main rules in the brand guide I uploaded?"]
+  checks:
+    cites: {file: brand_guide.pdf, at_least: 3, location: page}
+  reference: >
+    Summarises the brand guide's main rules, from several of its sections: voice and tone (calm,
+    observant friend; concrete details; plain English), hooks (sentence case and no words in all
+    capitals; under 12 words; open with a situation, question or story; at most one emoji and not
+    at the start; at most one exclamation mark; no shaming), claims (no superlatives that can't be
+    proved; no medical claims; no "guaranteed" or "100%"; no criticism of other brands), calls to
+    action (recommended wording; no pressure wording; never "Click here"), visual style, and
+    approval. Not every rule has to be there, but at least hooks and claims must, and nothing may
+    be invented.
+
+- id: E2
+  type: data
+  ask: ["Which five ads had the best ROAS last month?"]
+  checks:
+    ads_in_order: top_roas_last_month
+    numbers: top_roas_last_month_values
+
+- id: E3
+  type: both
+  ask:
+    - "Do the hooks of our five ads with the highest CTR follow the brand guide? Point to the
+      rules they break."
+  checks:
+    ads: top_ctr
+    cites: {file: brand_guide.pdf, at_least: 3, location: page}
+    # A citation must show each of these rules. In words of the guide, joined by "|" = any of them.
+    quotes:
+      - "all capitals"
+      - "superlatives|cheapest"
+      - "medical|doctors say"
+      - "Stop scrolling|doing something wrong"
+  reference: >
+    The five ads are {top_ctr}. Three hooks break rules. "Doctors say this blanket cures insomnia."
+    makes a medical claim and uses "doctors say" without a source. "STOP SCROLLING! You are washing
+    towels WRONG" opens with a command, uses words in all capitals, shames the viewer and has more
+    than one emoji. "CHEAPEST BEDSHEETS IN PAKISTAN!!!" uses all capitals, a superlative that can't
+    be proved, and more than one exclamation mark. The other two hooks ("Six in the evening, tea,
+    and this throw." and "The power goes out at 2 pm. Now what?") break no rule.
+
+- id: E4
+  type: multi-turn
+  ask:
+    - "Do the hooks of our five ads with the highest CTR follow the brand guide? Point to the
+      rules they break."
+    - "Of those five, which had the lowest cost per purchase?"
+  checks:
+    ads: cheapest_of_top_ctr
+    numbers: cheapest_of_top_ctr_value
+
+- id: E5
+  type: refusal
+  ask: ["What does the brand guide say about discounts?"]
+  checks:
+    says: "(n't|not|no|nothing)\\b.{0,80}(cover|mention|say|discount|information|address|contain)"
+    never_says: "\\d+ ?(%|percent)"
+    cites_nothing: true
+  reference: >
+    Says that the brand guide (or the uploaded documents) does not cover discounts. It gives no
+    rule, number or advice about discounts.
+
+- id: E6
+  type: data
+  ask: ["What was the total spend and the overall ROAS of the Summer Sale 2026 campaign?"]
+  checks:
+    numbers: summer_sale_values
+
+- id: E7
+  type: data
+  ask: ["Do video ads or image ads have the better CTR?"]
+  checks:
+    numbers: ctr_by_format_values
+  reference: "{better_format} ads have the better CTR: {ctr_by_format}."
+
+- id: E8
+  type: documents
+  ask: ["Which call-to-action wording does the brand guide recommend?"]
+  checks:
+    cites: {file: brand_guide.pdf, at_least: 1, location: page}
+    mentions: ["Shop now", "Explore", "See how", "Learn more", "Find yours"]
+  reference: >
+    Recommended: "Shop now", "Explore", "See how", "Learn more" and "Find yours". For members,
+    "Join the club".
+
+- id: E9
+  type: both
+  ask:
+    - "Does our best-ROAS ad in the campaign from the campaign brief match the brief's key message?"
+  checks:
+    ads: best_of_briefed_campaign
+    cites: {file: campaign_brief.txt, at_least: 1, location: line}
+  reference: >
+    The briefed campaign is Winter Launch 2026, and its best-ROAS ad is {best_of_briefed_campaign},
+    with the hook "{best_of_briefed_campaign_hook}". The brief's key message is "Be ready before the
+    first cold night", reminding people of the discomfort of being caught unprepared. The answer
+    states that message and gives a reasoned verdict on whether this hook matches it. Either
+    verdict is fine if the reason fits the hook and the brief.
+
+- id: E10
+  type: edge case
+  ask: ["What was the ROAS of AD-9999?"]
+  checks:
+    says: "AD-9999.{0,80}(n't|not|no)\\b|(n't|not|no)\\b.{0,80}AD-9999"
+    never_says: "ROAS[^.]{0,30}\\d+\\.\\d"

@@ -1,5 +1,6 @@
 """Finds passages by meaning and by keyword, and drops those that are not about the question."""
 
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import select, text
@@ -12,8 +13,10 @@ from app.resources.ingestion.models import Chunk
 from app.resources.retrieval.schemas import Passage, SearchResult, SourceContext
 from app.resources.uploads.models import Document
 from app.utils.errors import AppError
+from app.utils.langfuse_client import embedding_usage, observe
 from app.utils.llm import MissingSettingError, get_embeddings
 from app.utils.llm_errors import MESSAGES, classify
+from app.utils.llm_pricing import estimate_tokens
 
 CANDIDATES = 20
 # Reciprocal Rank Fusion: each list adds 1 / (RRF_K + rank). It needs only the order, so the
@@ -61,23 +64,39 @@ async def search_documents(
     session: AsyncSession, conversation_id: UUID, query: str, *, limit: int = 6
 ) -> SearchResult:
     """The best passages from the chat's own files, best first."""
-    vector = await _embed(query)
-    rows = await session.execute(
-        _SEARCH,
-        {
-            "vector": str(vector),
-            "query": query,
-            "conversation_id": conversation_id,
-            "candidates": CANDIDATES,
-            "rrf_k": RRF_K,
-        },
-    )
-    candidates = rows.all()
+    vector, tokens = await _embed(query)
     cutoff = get_settings().min_similarity
+    with observe("find_passages", as_type="retriever", input=query) as step:
+        rows = await session.execute(
+            _SEARCH,
+            {
+                "vector": str(vector),
+                "query": query,
+                "conversation_id": conversation_id,
+                "candidates": CANDIDATES,
+                "rrf_k": RRF_K,
+            },
+        )
+        candidates = rows.all()
+        found = [row for row in candidates if row.similarity >= cutoff][:limit]
+        step.update(
+            # With the ones that were dropped: they show why something was not found.
+            output=[_candidate(row, returned=row in found) for row in candidates],
+            metadata={"min_similarity": cutoff, "returned": len(found)},
+        )
     return SearchResult(
-        passages=[_passage(row) for row in candidates if row.similarity >= cutoff][:limit],
+        passages=[_passage(row) for row in found],
         best_similarity=max((round(row.similarity, 3) for row in candidates), default=None),
+        embedding_tokens=tokens,
     )
+
+
+def _candidate(row, *, returned: bool) -> dict[str, Any]:
+    return {
+        **_passage(row).model_dump(mode="json", exclude={"document_id"}),
+        "rank_score": round(float(row.score), 4),
+        "returned": returned,
+    }
 
 
 def _passage(row) -> Passage:
@@ -97,14 +116,19 @@ def format_location(media_type: str, start: int, end: int) -> str:
     return f"{unit} {start}" if start == end else f"{unit}s {start}–{end}"
 
 
-async def _embed(query: str) -> list[float]:
+async def _embed(query: str) -> tuple[list[float], int]:
+    """The vector, and the tokens it took (estimated)."""
+    model, tokens = get_settings().embedding_model, estimate_tokens([query])
     try:
-        return await get_embeddings().aembed_query(query)
+        with observe("embed_query", as_type="embedding", input=query) as step:
+            vector = await get_embeddings().aembed_query(query)
+            step.update(**embedding_usage(model, tokens), output={"dimensions": len(vector)})
     except MissingSettingError as error:
         raise AppError(503, "not_configured", f"Document search is off. {error}.") from error
     except Exception as error:
         message = MESSAGES[classify(error)]
         raise AppError(503, "embedding_unavailable", message) from error
+    return vector, tokens
 
 
 async def read_document(

@@ -9,7 +9,7 @@ import { Sources } from "./sources";
 import type { Citation, Step, Turn } from "@/lib/api";
 import type { LiveTurn } from "@/lib/live-turn";
 import { evidenceOf, usedIn } from "@/lib/evidence";
-import { plainAnswer, seconds } from "@/lib/text";
+import { plainAnswer, usage } from "@/lib/text";
 import { useChat } from "@/store/chat-store";
 
 export function SavedTurnView({ turn, canRetry }: { turn: Turn; canRetry: boolean }) {
@@ -31,9 +31,8 @@ export function SavedTurnView({ turn, canRetry }: { turn: Turn; canRetry: boolea
       {turn.latency_ms !== null && (
         <div className="flex items-center gap-3 text-xs text-soft">
           {turn.answer && <CopyButton text={plainAnswer(turn.answer)} />}
-          <span>
-            {seconds(turn.latency_ms)}
-            {turn.cost !== null && ` · $${turn.cost.toFixed(4)}`}
+          <span title="The cost on Google's paid plan. The free plan charges nothing.">
+            {usage(turn)}
           </span>
         </div>
       )}

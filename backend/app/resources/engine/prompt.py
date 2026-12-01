@@ -1,3 +1,4 @@
+import hashlib
 from datetime import date
 
 _PROMPT = """\
@@ -38,6 +39,10 @@ Documents
 
 Answer in plain, short Markdown, in the user's language. If a question is about something else,
 say what you can help with."""
+
+
+# Changes whenever the text does, so a trace shows which prompt it ran with.
+PROMPT_VERSION = hashlib.sha256(_PROMPT.encode()).hexdigest()[:8]
 
 
 def system_prompt(today: date) -> str:

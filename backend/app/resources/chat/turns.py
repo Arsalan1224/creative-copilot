@@ -7,6 +7,8 @@ end in the same place: the turn is saved, the chat is unlocked, and a last event
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from contextlib import suppress
+from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -23,21 +25,29 @@ from app.resources.chat import services
 from app.resources.chat.models import ChatTurn
 from app.resources.chat.schemas import TurnOut
 from app.resources.engine.agent import build_agent
+from app.resources.engine.prompt import PROMPT_VERSION
 from app.resources.engine.stream import EmptyReplyError, Event, TurnStream
 from app.resources.engine.tools import ToolContext
 from app.utils.db.postgres import get_engine
 from app.utils.errors import DATABASE_DOWN, AppError, is_database_error
-from app.utils.langfuse_client import get_langfuse
+from app.utils.langfuse_client import current_trace_id, flush, get_langfuse, observe
 from app.utils.llm import MissingSettingError
 from app.utils.llm_errors import MESSAGES, classify, is_provider_error
+from app.utils.llm_pricing import chat_cost, embedding_cost
 
 logger = logging.getLogger(__name__)
 TURN_LIMIT_S = 120
 SAVE_LIMIT_S = 15
+FLUSH_LIMIT_S = 5
 # Every round of thinking and tools takes two steps.
 STEP_LIMIT = 24
 PING_S = 15
 _tasks: set[asyncio.Task] = set()  # asyncio itself keeps only weak references
+
+
+class _TraceHandler(CallbackHandler):
+    # In our own task and not in a thread, so that steps opened inside a tool become its children.
+    run_inline = True
 
 
 class Turn:
@@ -50,8 +60,8 @@ class Turn:
         lock: AsyncConnection,
     ) -> None:
         self.id = uuid4()
-        # A turn id has the form of a trace id, so they are the same.
-        self.trace_id = self.id.hex if get_langfuse() else None
+        # A turn id has the form of a trace id, so they are the same, except in an evaluation.
+        self.trace_id = (current_trace_id() or self.id.hex) if get_langfuse() else None
         self.result: TurnOut | None = None
         self._conversation_id = conversation_id
         self._question = question
@@ -64,7 +74,7 @@ class Turn:
     async def start(self, session: AsyncSession) -> None:
         record = ChatTurn(id=self.id, question=self._question, trace_id=self.trace_id)
         record.conversation_id = self._conversation_id
-        await services.start_turn(session, self._conversation_id, record)
+        self._visitor_id = await services.start_turn(session, self._conversation_id, record)
         self._emit(Event("start", {"id": str(self.id)}))
         self._task = asyncio.create_task(self._run())
         _tasks.add(self._task)
@@ -94,8 +104,15 @@ class Turn:
     async def _run(self) -> None:
         status, code, message = "done", None, None
         try:
-            async with asyncio.timeout(TURN_LIMIT_S) as limit:
-                await self._answer()
+            with self._trace() as trace:
+                try:
+                    async with asyncio.timeout(TURN_LIMIT_S) as limit:
+                        await self._answer()
+                finally:
+                    trace.update(
+                        output=self._stream.answer,
+                        metadata={"rejected_citations": self._stream.rejected_citations},
+                    )
         except asyncio.CancelledError:
             status = "interrupted"
         except Exception as error:
@@ -117,6 +134,10 @@ class Turn:
                 )
             elif self.result:
                 self._emit(Event("done", self.result.model_dump(mode="json")))
+            # Vercel may stop the process as soon as the response ends.
+            if get_settings().vercel:
+                with suppress(TimeoutError):
+                    await asyncio.wait_for(asyncio.to_thread(flush), FLUSH_LIMIT_S)
             self._queue.put_nowait(None)
 
     async def _answer(self) -> None:
@@ -143,16 +164,36 @@ class Turn:
         config: dict[str, Any] = {
             "configurable": {"thread_id": str(self._conversation_id)},
             "recursion_limit": STEP_LIMIT,
-            "run_name": "chat_turn",
+            "run_name": "run_agent",
         }
         if self.trace_id:
-            settings = get_settings()
-            config["callbacks"] = [CallbackHandler(trace_context={"trace_id": self.trace_id})]
-            config["metadata"] = {
-                "langfuse_session_id": str(self._conversation_id),
-                "langfuse_tags": [settings.app_env, settings.chat_model],
-            }
+            config["callbacks"] = [_TraceHandler()]
         return config
+
+    def _trace(self):
+        settings = get_settings()
+        return observe(
+            "chat_turn",
+            as_type="agent",
+            trace_id=self.trace_id,
+            session_id=str(self._conversation_id),
+            user_id=str(self._visitor_id) if self._visitor_id else None,
+            tags=[settings.app_env, settings.chat_model or "no model"],
+            input=self._question,
+            metadata={"turn_id": str(self.id), "prompt_version": PROMPT_VERSION},
+        )
+
+    def _cost(self) -> Decimal | None:
+        """What the turn would cost on the paid plan, or None if a price is unknown."""
+        settings, stream = get_settings(), self._stream
+        chat = chat_cost(
+            settings.chat_model,
+            input_tokens=stream.input_tokens,
+            cached_tokens=stream.cached_tokens,
+            output_tokens=stream.output_tokens,
+        )
+        search = embedding_cost(settings.embedding_model, self._context.embedding_tokens)
+        return None if chat is None or search is None else chat + search
 
     async def _save(self, status: str, error: str | None, latency_ms: int) -> None:
         stream = self._stream
@@ -170,6 +211,7 @@ class Turn:
                 citations=stream.citations,
                 input_tokens=stream.input_tokens,
                 output_tokens=stream.output_tokens,
+                cost=self._cost(),
                 thinking_ms=stream.thinking_ms,
                 latency_ms=latency_ms,
             )
