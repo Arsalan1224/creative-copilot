@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { CircleAlert, LoaderCircle, X } from "lucide-react";
+import { Check, CircleAlert, LoaderCircle, X } from "lucide-react";
 import { useState } from "react";
 
 import { Thumbnail } from "./thumbnail";
@@ -86,7 +86,8 @@ export function FileCard({ conversationId, file, large = false, gaveUp = false }
         >
           <Thumbnail conversationId={conversationId} documentId={file.id} filename={file.filename} />
         </button>
-        <Caption name={file.filename} {...shown} />
+        {shown.state === "waiting" && <Working label={shown.label} uploaded large={large} />}
+        <Caption name={file.filename} {...shown} showReady={!large} />
         {!answering && !removing && (
           <button
             aria-label={`Remove ${file.filename} from this chat`}
@@ -114,7 +115,7 @@ export function FileCard({ conversationId, file, large = false, gaveUp = false }
       {(problem ?? shown.detail) && (
         <p
           role={problem ? "alert" : undefined}
-          className={`mt-1 text-xs ${large ? "max-w-80" : "max-w-40"} ${problem ? "text-bad" : COLORS[shown.state]}`}
+          className={`mt-1 text-xs ${large ? "max-w-80" : "max-w-44"} ${problem ? "text-bad" : COLORS[shown.state]}`}
         >
           {problem ?? shown.detail}
         </p>
@@ -123,17 +124,35 @@ export function FileCard({ conversationId, file, large = false, gaveUp = false }
   );
 }
 
-/** The name, and what is happening to the file unless it is simply ready. */
-export function Caption({ name, state, label, progress }: FileState & { name: string }) {
+/** Over the picture of a file, which is blurred for as long as there is something to wait for. */
+export function Working(props: { label: string; uploaded?: boolean; large?: boolean }) {
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-line bg-panel/95 px-2.5 py-1.5 text-left">
+    <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-1 bg-page/65 px-1 pb-7 text-center backdrop-blur-sm dark:bg-page/80">
+      <LoaderCircle size={props.large ? 40 : 28} className="animate-spin text-accent" />
+      {props.uploaded && (
+        <p className="flex items-center gap-1 text-[0.7rem] text-good">
+          <Check size={12} /> Uploaded
+        </p>
+      )}
+      <p className="text-[0.7rem] leading-tight font-medium">{props.label}</p>
+    </div>
+  );
+}
+
+/** The name, and how it went. What is going on meanwhile is shown over the picture. */
+export function Caption(props: FileState & { name: string; showReady?: boolean }) {
+  const { name, state, label, progress, showReady } = props;
+  return (
+    <div className="pointer-events-none absolute inset-x-0 bottom-0 border-t border-line bg-panel px-2.5 py-1.5 text-left">
       <p className="truncate text-xs font-medium">{name}</p>
-      {(state === "waiting" || state === "bad") && (
-        <p className={`flex items-center gap-1 text-[0.7rem] ${COLORS[state]}`}>
-          {state === "waiting" ? (
-            <LoaderCircle size={11} className="shrink-0 animate-spin" />
-          ) : (
+      {(state === "bad" || (state === "good" && showReady)) && (
+        <p
+          className={`flex items-center gap-1 text-[0.7rem] ${state === "bad" ? "text-bad" : "text-good"}`}
+        >
+          {state === "bad" ? (
             <CircleAlert size={11} className="shrink-0" />
+          ) : (
+            <Check size={12} className="shrink-0" />
           )}
           <span className="truncate">{label}</span>
         </p>
@@ -155,7 +174,9 @@ export function Caption({ name, state, label, progress }: FileState & { name: st
   );
 }
 
+export const SMALL = "h-32 w-44";
+
 function size(filename: string, large: boolean): string {
-  if (!large) return "h-28 w-40";
+  if (!large) return SMALL;
   return isVideo(filename) ? "h-48 w-80 max-w-full" : "h-64 w-52 max-w-full";
 }

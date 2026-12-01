@@ -235,7 +235,7 @@ Twelve questions in [dataset.yaml](backend/app/resources/evaluation/dataset.yaml
 
 A dozen questions show that the main paths work, not that rare mistakes don't happen. The judge is the same model as the assistant; given seven wrong answers it scored all of them 0.
 
-**Tests:** 464 backend tests on a real Postgres with a scripted model, so they need no key, and 50 for the page's logic. [CI](.github/workflows/ci.yml) runs both on every push.
+**Tests:** 464 backend tests on a real Postgres with a scripted model, so they need no key, and 50 for the page's logic. [CI](.github/workflows/ci.yml) runs both, and lint, on every push to `main` and on every pull request.
 
 ## Cost
 

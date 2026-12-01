@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { FileText, Film, X } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { Caption, FileCard } from "./attachments";
+import { Caption, FileCard, SMALL, Working } from "./attachments";
 import { api, type Turn } from "@/lib/api";
 import { splitFiles } from "@/lib/attachments";
 import { describePending, isWaiting, type PendingUpload } from "@/lib/files";
@@ -79,10 +79,11 @@ function PendingCard({ file, onDismiss }: { file: PendingUpload; onDismiss: () =
   const shown = describePending(file);
   return (
     <li>
-      <div className="relative h-28 w-40 overflow-hidden rounded-2xl border border-line bg-hover">
+      <div className={`relative overflow-hidden rounded-2xl border border-line bg-hover ${SMALL}`}>
         <div className="grid size-full place-items-center pb-8">
           <Icon size={28} className="text-soft" />
         </div>
+        {shown.state === "waiting" && <Working label={shown.label} />}
         <Caption name={file.name} {...shown} />
         {file.error && (
           <button
@@ -95,7 +96,7 @@ function PendingCard({ file, onDismiss }: { file: PendingUpload; onDismiss: () =
         )}
       </div>
       {file.error && (
-        <p role="alert" className="mt-1 max-w-40 text-xs text-bad">
+        <p role="alert" className="mt-1 max-w-44 text-xs text-bad">
           {file.error}
         </p>
       )}
