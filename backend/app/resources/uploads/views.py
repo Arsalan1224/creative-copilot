@@ -4,10 +4,9 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.config import get_settings
 from app.resources.chat.access import own_chat
 from app.resources.uploads import services
-from app.resources.uploads.limits import too_large
+from app.resources.uploads.limits import max_bytes, too_large
 from app.resources.uploads.schemas import DocumentOut
 from app.utils.db.postgres import get_session
 
@@ -24,10 +23,10 @@ async def upload(
     conversation_id: UUID, file: UploadFile, session: Session, response: Response
 ) -> DocumentOut:
     """202: processing started. 200: this file was already processed or in progress."""
-    limit = get_settings().max_upload_bytes
+    limit = max_bytes(file.filename or "")
     data = await file.read(limit + 1)
     if len(data) > limit:
-        raise too_large()
+        raise too_large(limit)
     document, started = await services.upload(session, conversation_id, file.filename or "", data)
     if not started:
         response.status_code = status.HTTP_200_OK

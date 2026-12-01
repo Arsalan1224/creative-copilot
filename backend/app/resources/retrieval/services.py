@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.resources.chat.models import ConversationDocument
 from app.resources.ingestion.extractor import PDF
 from app.resources.ingestion.models import Chunk
+from app.resources.ingestion.mp4 import is_video
 from app.resources.retrieval.schemas import Passage, SearchResult, SourceContext
 from app.resources.uploads.models import Document
 from app.utils.errors import AppError
@@ -119,8 +120,14 @@ def _passage(row) -> Passage:
 
 
 def format_location(media_type: str, start: int, end: int) -> str:
+    if is_video(media_type):
+        return _clock(start) if start == end else f"{_clock(start)}–{_clock(end)}"
     unit = "page" if media_type == PDF else "line"
     return f"{unit} {start}" if start == end else f"{unit}s {start}–{end}"
+
+
+def _clock(seconds: int) -> str:
+    return f"{seconds // 60:02}:{seconds % 60:02}"
 
 
 async def _embed(query: str) -> tuple[list[float], int]:

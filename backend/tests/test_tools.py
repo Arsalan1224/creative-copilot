@@ -108,7 +108,7 @@ async def test_a_short_file_is_read_whole(context):
 async def test_a_file_that_cant_be_read_whole(context, monkeypatch):
     await add_file(context, "guide.pdf", "Hooks")
     await add_file(context, "new.pdf", status="processing")
-    monkeypatch.setattr(tools, "MAX_READ_CHUNKS", 0)
+    monkeypatch.setattr(tools, "MAX_READ_CHARS", 0)
     for file, reply in (
         ("other.pdf", "Files in this chat: new.pdf, guide.pdf"),
         ("new.pdf", "The file is processing"),
@@ -135,6 +135,16 @@ async def test_versions_of_one_file_are_asked_about(context):
         assert "guide (2).pdf (uploaded" in result
     other = await call(context, "read_document", file="brief.txt")
     assert "ask which one" not in other.content
+
+
+async def test_a_version_sent_with_the_question_is_not_asked_about(context):
+    await add_file(context, "guide.pdf", "Old hooks")
+    await add_file(context, "guide (2).pdf", "New hooks")
+    context.attached = {"guide (2).pdf"}
+    for name, args in (("list_documents", {}), ("read_document", {"file": "guide (2).pdf"})):
+        content = (await call(context, name, **args)).content
+        assert "the user sent guide (2).pdf with this question" in content
+        assert "ask which one" not in content
 
 
 async def test_searching_one_file_only(context):

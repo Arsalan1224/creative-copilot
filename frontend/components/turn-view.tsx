@@ -1,22 +1,25 @@
 "use client";
 
-import { Check, Copy, Database, FileText, RotateCcw } from "lucide-react";
+import { Check, Copy, Database, FileText, Film, RotateCcw } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Answer } from "./answer";
+import { MessageFiles } from "./attachments";
 import { ReasoningPane } from "./reasoning-pane";
 import { Sources } from "./sources";
-import type { Citation, Step, Turn } from "@/lib/api";
+import type { Citation, Step, Turn, UploadedDocument } from "@/lib/api";
 import type { LiveTurn } from "@/lib/live-turn";
 import { evidenceOf, usedIn } from "@/lib/evidence";
-import { plainAnswer, usage } from "@/lib/text";
+import { isVideo, plainAnswer, usage } from "@/lib/text";
 import { useChat } from "@/store/chat-store";
 
-export function SavedTurnView({ turn, canRetry }: { turn: Turn; canRetry: boolean }) {
+type SavedProps = { turn: Turn; files: UploadedDocument[]; canRetry: boolean };
+
+export function SavedTurnView({ turn, files, canRetry }: SavedProps) {
   const problem =
     turn.status === "error" ? turn.error : turn.status === "interrupted" ? "Interrupted." : null;
   return (
-    <TurnFrame question={turn.question}>
+    <TurnFrame question={turn.question} files={files}>
       <ReasoningPane
         timeline={turn.timeline}
         working={turn.status === "running"}
@@ -50,7 +53,11 @@ function Used(turn: { timeline: Step[]; citations: Citation[] }) {
     <ul className="flex flex-wrap gap-2" aria-label="Used for this answer">
       {files.map((file) => (
         <li key={file} className={pill}>
-          <FileText size={13} className="shrink-0" />
+          {isVideo(file) ? (
+            <Film size={13} className="shrink-0" />
+          ) : (
+            <FileText size={13} className="shrink-0" />
+          )}
           <span className="truncate">
             {cited ? "" : "Searched "}
             {file}
@@ -80,9 +87,9 @@ function CopyButton({ text }: { text: string }) {
   );
 }
 
-export function LiveTurnView({ turn }: { turn: LiveTurn }) {
+export function LiveTurnView({ turn, files }: { turn: LiveTurn; files: UploadedDocument[] }) {
   return (
-    <TurnFrame question={turn.question}>
+    <TurnFrame question={turn.question} files={files}>
       <ReasoningPane
         timeline={turn.timeline}
         working={turn.state === "running" && !turn.answer}
@@ -98,9 +105,12 @@ export function LiveTurnView({ turn }: { turn: LiveTurn }) {
   );
 }
 
-function TurnFrame({ question, children }: { question: string; children: ReactNode }) {
+type FrameProps = { question: string; files: UploadedDocument[]; children: ReactNode };
+
+function TurnFrame({ question, files, children }: FrameProps) {
   return (
     <article className="flex flex-col gap-4">
+      <MessageFiles files={files} />
       <p className="ml-auto max-w-[85%] rounded-2xl bg-hover px-4 py-2.5 break-words whitespace-pre-wrap">
         {question}
       </p>

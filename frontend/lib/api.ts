@@ -79,6 +79,7 @@ export type ConversationDetail = Conversation & { turns: Turn[] };
 export type UploadedDocument = {
   id: string;
   filename: string;
+  media_type: string;
   status: "queued" | "processing" | "ready" | "failed";
   stage: string | null;
   error: string | null;

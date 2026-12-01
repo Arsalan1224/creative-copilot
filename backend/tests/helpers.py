@@ -1,5 +1,6 @@
 import io
 import re
+import struct
 import zlib
 
 from fpdf import FPDF
@@ -61,3 +62,31 @@ class FakeEmbeddings:
         for word in re.findall(r"[a-z]+", text.lower()):
             vector[zlib.crc32(word.encode()) % DIM] += 1.0
         return vector if any(vector) else [1.0] * DIM
+
+
+def box(kind: bytes, content: bytes) -> bytes:
+    return struct.pack(">I4s", len(content) + 8, kind) + content
+
+
+def make_video(
+    seconds: float,
+    *,
+    picture: bool = True,
+    sound: bool = True,
+    version: int = 0,
+    scale: int = 1000,
+    length: int | None = None,
+    moov_last: bool = False,
+    ftyp: bool = True,
+) -> bytes:
+    """The header of an MP4 file, without any pictures."""
+    length = round(seconds * scale) if length is None else length
+    times = struct.pack(">QQIQ" if version else ">IIII", 0, 0, scale, length)
+    header = box(b"mvhd", bytes([version, 0, 0, 0]) + times + bytes(80))
+    kinds = [kind for kind, wanted in ((b"vide", picture), (b"soun", sound)) if wanted]
+    tracks = [
+        box(b"trak", box(b"mdia", box(b"hdlr", bytes(8) + kind + bytes(12)))) for kind in kinds
+    ]
+    moov, media = box(b"moov", header + b"".join(tracks)), box(b"mdat", bytes(32))
+    start = box(b"ftyp", b"isom" + bytes(4)) if ftyp else b""
+    return start + (media + moov if moov_last else moov + media)

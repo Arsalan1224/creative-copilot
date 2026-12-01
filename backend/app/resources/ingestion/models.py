@@ -10,7 +10,10 @@ from app.utils.db.base_model import Base
 
 
 class Chunk(Base):
-    """A searchable piece of a document. Locations are pages in a PDF, lines in a text file."""
+    """A searchable piece of a document.
+
+    Locations are pages in a PDF, lines in a text file and seconds in a video.
+    """
 
     __tablename__ = "chunks"
     __table_args__ = (

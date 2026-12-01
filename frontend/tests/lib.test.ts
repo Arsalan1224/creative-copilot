@@ -1,10 +1,19 @@
 import { describe, expect, it } from "vitest";
 
 import { applyEvent, fail, newLiveTurn, type LiveTurn } from "../lib/live-turn";
-import { calculations, evidenceOf, usedIn, usedMetrics } from "../lib/evidence";
+import {
+  calculations,
+  evidenceOf,
+  groupVideos,
+  momentOf,
+  usedIn,
+  usedMetrics,
+} from "../lib/evidence";
+import { splitFiles } from "../lib/attachments";
 import { describeFile, describePending } from "../lib/files";
 import {
   fileProblem,
+  isVideo,
   highlight,
   linkCitations,
   paneTitle,
@@ -135,11 +144,82 @@ describe("highlighting", () => {
 
 it.each([
   ["guide.PDF", 10, null],
-  ["photo.png", 10, "Only PDF, TXT and MD files are supported."],
+  ["photo.png", 10, "Only PDF, TXT, MD, MP4 and MOV files are supported."],
+  ["ad.MP4", 11 * 1024 * 1024, null],
+  ["ad.mov", 51 * 1024 * 1024, "This file is larger than 50 MB."],
   ["a.txt", 0, "This file is empty."],
   ["a.txt", 11 * 1024 * 1024, "This file is larger than 10 MB."],
 ])("checks %s of %i bytes", (name, size, problem) => {
   expect(fileProblem({ name, size })).toBe(problem);
+});
+
+it("knows a video by the end of its name", () => {
+  expect(["ad.mp4", "AD (2).MOV", "mp4.pdf", "guide.txt"].map(isVideo)).toEqual([
+    true,
+    true,
+    false,
+    false,
+  ]);
+});
+
+describe("the moments of a video", () => {
+  const cite = (values: object) =>
+    ({ location: "00:10–00:16", section: "Timeline", snippet: "", quotes: [], ...values }) as any;
+  const snippet = "Spoken: Each quilt takes 14 hours to stitch.\nOn screen: 14 hours\nSeen: A bed.";
+
+  it.each([
+    [[], "spoken", "Each quilt takes 14 hours to stitch."],
+    [["14 hours of"], null, "14 hours of"],
+    [["On screen: 14 hours"], "shown", "14 hours"],
+    [["A bed."], "seen", "A bed."],
+    [["Spoken: Each quilt takes 14 hours to stitch.\nOn screen: 14 hours"], "spoken", "Each quilt takes 14 hours to stitch."],
+  ])("with the quotes %j", (quotes, heard, text) => {
+    expect(momentOf(cite({ snippet, quotes }))).toMatchObject({ heard, text, start: 10, end: 16 });
+  });
+
+  it("knows the whole video and a single second", () => {
+    const summary = cite({ section: "Summary", location: "00:00–01:05", snippet: "An ad." });
+    expect(momentOf(summary)).toMatchObject({ time: "Whole video", text: "An ad.", end: 65, heard: null });
+    expect(momentOf(cite({ location: "00:07" }))).toMatchObject({ start: 7, end: 7 });
+  });
+
+  it("are put together, apart from other sources", () => {
+    const of = (filename: string, document_id: string, id: string) => ({
+      kind: "document" as const,
+      citation: cite({ filename, document_id, id }),
+    });
+    const a = of("ad.mp4", "1", "S1"), b = of("guide.pdf", "2", "S2"), c = of("ad.mp4", "1", "S3");
+    const { videos, others } = groupVideos([a, b, c, of("two.mov", "3", "S4")]);
+    expect(videos.map((v) => [v.filename, v.citations.map((x) => x.id)])).toEqual([
+      ["ad.mp4", ["S1", "S3"]],
+      ["two.mov", ["S4"]],
+    ]);
+    expect(others).toEqual([b]);
+  });
+});
+
+describe("files and the message they were sent with", () => {
+  const file = (id: string, at: string) => ({ id, created_at: `2026-12-01T10:${at}Z` }) as any;
+  const turn = (id: string, at: string) => ({ id, created_at: `2026-12-01T10:${at}Z` }) as any;
+  // The API lists the newest first.
+  const files = [file("d", "09:00"), file("c", "05:00"), file("b", "01:30"), file("a", "01:00")];
+  const turns = [turn("1", "02:00"), turn("2", "04:00"), turn("3", "06:00")];
+
+  it("belong to the next message, in the order they were added", () => {
+    const { sent, unsent } = splitFiles(files, turns);
+    const ids = (id: string) => sent.get(id)?.map((f) => f.id);
+    expect([ids("1"), ids("2"), ids("3")]).toEqual([["a", "b"], undefined, ["c"]]);
+    expect(unsent.map((f) => f.id)).toEqual(["d"]);
+  });
+
+  it("are all unsent before the first message", () => {
+    expect(splitFiles(files, []).unsent.map((f) => f.id)).toEqual(["a", "b", "c", "d"]);
+  });
+});
+
+it("says that a video is being watched", () => {
+  const file = { status: "processing", stage: "watching the video" } as any;
+  expect(describeFile(file)).toMatchObject({ state: "waiting", label: "Watching the video" });
 });
 
 it("shows at least one second", () => {

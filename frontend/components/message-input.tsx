@@ -4,15 +4,16 @@ import * as Menu from "@radix-ui/react-dropdown-menu";
 import { ArrowUp, Paperclip, Square, Upload } from "lucide-react";
 import { useLayoutEffect, useRef } from "react";
 
-import { FileList } from "./file-list";
-import { ACCEPTED, MAX_UPLOAD_MB } from "@/lib/text";
+import { NewFiles } from "./new-files";
+import type { Turn } from "@/lib/api";
+import { ACCEPTED, MAX_UPLOAD_MB, MAX_VIDEO_MB } from "@/lib/text";
 import { useChat, useDraft } from "@/store/chat-store";
 
 const MAX_CHARS = 4000;
 
-type Props = { busy: boolean; canStop: boolean; lastQuestionAt?: string };
+type Props = { busy: boolean; canStop: boolean; turns: Turn[] };
 
-export function MessageInput({ busy, canStop, lastQuestionAt }: Props) {
+export function MessageInput({ busy, canStop, turns }: Props) {
   const draft = useDraft();
   const { setDraft, submit, stop, upload } = useChat.getState();
   const problem = useChat((s) => s.problem);
@@ -32,7 +33,7 @@ export function MessageInput({ busy, canStop, lastQuestionAt }: Props) {
 
   return (
     <div className="text-left">
-      <FileList lastQuestionAt={lastQuestionAt} />
+      <NewFiles turns={turns} />
       {problem && (
         <p role="alert" className="mb-2 rounded-xl bg-bad-soft px-4 py-2.5 text-sm text-bad">
           {problem}
@@ -129,6 +130,9 @@ function UploadMenu({ onUpload }: { onUpload: () => void }) {
               Upload files
               <span className="block text-xs text-soft">
                 PDF, TXT or MD, up to {MAX_UPLOAD_MB} MB each
+              </span>
+              <span className="block text-xs text-soft">
+                Video: MP4 or MOV, up to {MAX_VIDEO_MB} MB, 3 min
               </span>
             </span>
           </Menu.Item>

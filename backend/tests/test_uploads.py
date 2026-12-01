@@ -11,12 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import Settings
 from app.main import create_app
 from app.resources.uploads import limits, services
-from app.resources.uploads import views as upload_views
 from app.resources.uploads.models import Document
 from app.resources.uploads.validation import check_file, safe_filename
 from app.utils.db.postgres import get_engine
 from app.utils.errors import AppError
-from tests.helpers import make_pdf
+from tests.helpers import make_pdf, make_video
 
 ORIGIN = "http://localhost:3000"
 
@@ -127,7 +126,6 @@ async def test_bad_files_get_their_own_message(client, queued, name, data, statu
 async def test_a_file_over_the_limit_is_refused(client, monkeypatch):
     small = Settings(max_upload_mb=1)
     monkeypatch.setattr(limits, "get_settings", lambda: small)
-    monkeypatch.setattr(upload_views, "get_settings", lambda: small)
     for size in (2 * 1024 * 1024, 1024 * 1024 + 1):  # before and after the body is read
         response = await send(client, "a.txt", b"a" * size)
         assert response.status_code == 413
@@ -202,6 +200,8 @@ async def test_an_upload_to_an_unknown_chat(client):
     [
         ("page.md", b"<script>alert(1)</script>", "text/plain; charset=utf-8"),
         ("guide.pdf", make_pdf("Hi"), "application/pdf"),
+        ("ad.mp4", make_video(30), "video/mp4"),
+        ("ad.mov", make_video(30), "video/quicktime"),
     ],
 )
 async def test_the_original_cant_run_as_a_page(client, name, data, content_type):

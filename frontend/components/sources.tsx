@@ -1,9 +1,11 @@
 "use client";
 
-import { Database, ShieldCheck, TriangleAlert } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { Database, ShieldCheck } from "lucide-react";
+import { useState } from "react";
 
-import { launchDates, type Evidence } from "@/lib/evidence";
+import { Badge } from "./badge";
+import { VideoSources } from "./video-sources";
+import { groupVideos, isSame, launchDates, type Evidence } from "@/lib/evidence";
 import { useChat } from "@/store/chat-store";
 
 const FIRST = 5;
@@ -12,17 +14,21 @@ const FIRST = 5;
 export function Sources({ sources }: { sources: Evidence[] }) {
   const [all, setAll] = useState(false);
   if (sources.length === 0) return null;
+  const { videos, others } = groupVideos(sources);
   return (
     <section aria-label="Sources" className="border-t border-line pt-3 text-sm">
       <h3 className="mb-1 font-semibold">Sources</h3>
+      {videos.map((video) => (
+        <VideoSources key={video.citations[0].document_id} {...video} />
+      ))}
       <ol>
-        {(all ? sources : sources.slice(0, FIRST)).map((source, index) => (
+        {(all ? others : others.slice(0, FIRST)).map((source, index) => (
           <Reference key={index} source={source} />
         ))}
       </ol>
-      {sources.length > FIRST && (
+      {others.length > FIRST && (
         <button className="mt-1 px-2 text-accent hover:underline" onClick={() => setAll(!all)}>
-          {all ? "Show fewer" : `Show all ${sources.length}`}
+          {all ? "Show fewer" : `Show all ${others.length}`}
         </button>
       )}
     </section>
@@ -56,17 +62,15 @@ function FromFile({ citation }: Extract<Evidence, { kind: "document" }>) {
           {citation.filename}, {citation.location}
         </span>{" "}
         {quote ? (
-          <ShieldCheck
-            size={14}
-            className="inline text-good"
-            aria-label="These exact words are in the file"
-          />
+          <span title="Checked: these exact words are in the file">
+            <ShieldCheck
+              size={14}
+              className="inline text-good"
+              aria-label="These exact words are in the file"
+            />
+          </span>
         ) : (
-          <TriangleAlert
-            size={14}
-            className="inline text-warn"
-            aria-label="No exact quote: the whole passage"
-          />
+          <span className="text-soft">· whole passage</span>
         )}
       </span>
     </>
@@ -94,17 +98,4 @@ function FromData({ step }: Extract<Evidence, { kind: "data" }>) {
       </span>
     </>
   );
-}
-
-function Badge({ children }: { children: ReactNode }) {
-  return (
-    <span className="grid h-5 min-w-5 shrink-0 place-items-center rounded-md bg-accent-soft px-1 text-xs font-semibold text-accent">
-      {children}
-    </span>
-  );
-}
-
-function isSame(a: Evidence, b: Evidence | null): boolean {
-  if (a.kind === "document") return b?.kind === "document" && a.citation === b.citation;
-  return b?.kind === "data" && a.step === b.step;
 }

@@ -10,6 +10,9 @@ from app.resources.evaluation.facts import AdFact
 # The answer rounds, so a number may be a little off.
 TOLERANCE = 0.005
 _NUMBER = re.compile(r"\d[\d,]*(?:\.\d+)?")
+_TIME = re.compile(r"\b(\d{1,2}):(\d{2})\b")
+# The brief asks for timestamps; two seconds off still finds the moment.
+TIME_TOLERANCE_S = 2
 
 
 def run_checks(checks: dict[str, Any], turn: TurnOut, facts: dict[str, Any]) -> dict[str, str]:
@@ -59,6 +62,21 @@ def _cites(turn: TurnOut, wanted: dict[str, Any]) -> str | None:
     return None
 
 
+def _times(turn: TurnOut, expected: list[int]) -> str | None:
+    """The answer gives these seconds of a video, and no time that its sources don't have."""
+    given = _seconds(turn.answer)
+    missing = [s for s in expected if not any(abs(s - g) <= TIME_TOLERANCE_S for g in given)]
+    if missing:
+        return f"gives no time near second {', '.join(map(str, missing))}"
+    sourced = _seconds(" ".join(citation["location"] for citation in turn.citations))
+    made_up = given - sourced
+    return f"gives times that no source has: {sorted(made_up)}" if made_up else None
+
+
+def _seconds(text: str) -> set[int]:
+    return {int(minutes) * 60 + int(seconds) for minutes, seconds in _TIME.findall(text)}
+
+
 def _cites_nothing(turn: TurnOut, _: bool) -> str | None:
     return f"cites {len(turn.citations)} sources" if turn.citations else None
 
@@ -97,6 +115,7 @@ _CHECKS: dict[str, Callable[[TurnOut, Any], str | None]] = {
     "cites_nothing": _cites_nothing,
     "quotes": _quotes,
     "mentions": _mentions,
+    "times": _times,
     "says": _says,
     "never_says": _never_says,
 }

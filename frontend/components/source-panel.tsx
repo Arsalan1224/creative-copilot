@@ -1,13 +1,15 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { ExternalLink, X } from "lucide-react";
+import { ExternalLink, Film, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { api, ApiError, type AdData, type Citation, type Metrics } from "@/lib/api";
+import { VideoPlayer } from "./video-player";
+import { api, ApiError, type AdData, type Citation, type Metrics, type Source } from "@/lib/api";
 import { calculations, launchDates, usedMetrics } from "@/lib/evidence";
+import { openOriginal } from "@/lib/open-file";
 import { keys } from "@/lib/query-client";
-import { highlight } from "@/lib/text";
+import { highlight, isVideo } from "@/lib/text";
 import { useChat } from "@/store/chat-store";
 
 /** The original behind a part of an answer. Always plain text, never HTML. */
@@ -39,7 +41,9 @@ export function SourcePanel() {
   );
 }
 
-function Panel({ title, header, children }: { title: string; header: ReactNode; children: ReactNode }) {
+type PanelProps = { title: string; header: ReactNode; media?: ReactNode; children: ReactNode };
+
+function Panel({ title, header, media, children }: PanelProps) {
   const close = useChat((s) => s.openSource);
   return (
     <aside
@@ -62,6 +66,7 @@ function Panel({ title, header, children }: { title: string; header: ReactNode; 
           <X size={18} />
         </button>
       </header>
+      {media && <div className="border-b border-line p-4">{media}</div>}
       <div className="min-h-0 flex-1 overflow-y-auto p-4 text-sm leading-relaxed break-words">
         {children}
       </div>
@@ -69,19 +74,10 @@ function Panel({ title, header, children }: { title: string; header: ReactNode; 
   );
 }
 
-/** A plain link can't send the visitor's id, so the file is loaded first. */
-async function openOriginal(conversationId: string, documentId: string, page: string) {
-  const tab = window.open("", "_blank"); // now: after waiting, the browser would block it
-  if (!tab) throw new Error("Your browser blocked the new tab. Please allow pop-ups.");
-  tab.opener = null;
-  try {
-    const url = URL.createObjectURL(await api.getFile(conversationId, documentId));
-    tab.location.replace(url + page);
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  } catch (error) {
-    tab.close();
-    throw error;
-  }
+/** Where the original should be opened: the page of a PDF, the second of a video. */
+function placeIn({ media_type, location_start }: Source): string {
+  if (media_type === "application/pdf") return `#page=${location_start}`;
+  return media_type.startsWith("video/") ? `#t=${location_start}` : "";
 }
 
 function DocumentSource(props: { conversationId: string; citation: Citation }) {
@@ -99,8 +95,8 @@ function DocumentSource(props: { conversationId: string; citation: Citation }) {
   }, [source.data]);
 
   const gone = source.error instanceof ApiError && source.error.status === 404;
-  const page =
-    source.data?.media_type === "application/pdf" ? `#page=${source.data.location_start}` : "";
+  const place = source.data ? placeIn(source.data) : "";
+  const video = isVideo(citation.filename);
   const [problem, setProblem] = useState<string | null>(null);
   const parts = source.data ? highlight(source.data.text, citation.quotes) : [];
   const firstMarked = parts.findIndex((part) => part.marked);
@@ -114,11 +110,17 @@ function DocumentSource(props: { conversationId: string; citation: Citation }) {
             {citation.location}
             {citation.section && ` · ${citation.section}`}
           </p>
+          {video && (
+            <p className="mt-1">
+              <Film size={14} className="inline align-[-0.15em]" /> AI description of the video. Words
+              may not be exact: play the moment to check.
+            </p>
+          )}
           <button
             className="mt-1 inline-flex items-center gap-1 text-accent hover:underline"
             onClick={() => {
               setProblem(null);
-              openOriginal(conversationId, citation.document_id, page).catch((error: Error) =>
+              openOriginal(conversationId, citation.document_id, place).catch((error: Error) =>
                 setProblem(error.message),
               );
             }}
@@ -131,6 +133,16 @@ function DocumentSource(props: { conversationId: string; citation: Citation }) {
             </p>
           )}
         </>
+      }
+      media={
+        video &&
+        source.data && (
+          <VideoPlayer
+            conversationId={conversationId}
+            documentId={citation.document_id}
+            start={source.data.location_start}
+          />
+        )
       }
     >
       {source.isPending && <p className="text-soft">Loading…</p>}

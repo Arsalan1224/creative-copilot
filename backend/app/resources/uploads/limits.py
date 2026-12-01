@@ -8,15 +8,21 @@ from starlette.datastructures import Headers
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from app.config import get_settings
+from app.resources.uploads.validation import has_video_name
 from app.utils.errors import AppError, error_response
 
 # Room for the multipart headers around the file.
 OVERHEAD_BYTES = 10_000
 
 
-def too_large() -> AppError:
-    limit = get_settings().max_upload_mb
-    return AppError(413, "file_too_large", f"This file is larger than {limit} MB.")
+def max_bytes(filename: str) -> int:
+    settings = get_settings()
+    return settings.max_video_bytes if has_video_name(filename) else settings.max_upload_bytes
+
+
+def too_large(limit: int) -> AppError:
+    megabytes = limit // (1024 * 1024)
+    return AppError(413, "file_too_large", f"This file is larger than {megabytes} MB.")
 
 
 class UploadSizeLimit:
@@ -40,6 +46,9 @@ class UploadSizeLimit:
 def _check(length: str | None) -> AppError | None:
     if length is None or not length.isdigit():
         return AppError(411, "length_required", "The size of the upload must be known.")
-    if int(length) > get_settings().max_upload_bytes + OVERHEAD_BYTES:
-        return too_large()
+    # The kind of file is not known yet, so this is the larger limit. The endpoint checks again.
+    settings = get_settings()
+    limit = max(settings.max_upload_bytes, settings.max_video_bytes)
+    if int(length) > limit + OVERHEAD_BYTES:
+        return too_large(limit)
     return None
