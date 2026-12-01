@@ -1,13 +1,18 @@
 import type { Step, ToolStep, Turn } from "./api";
 
+/** The model sometimes puts a citation in code marks, where Markdown would show it as it is. */
+function withoutCodeMarks(answer: string): string {
+  return answer.replace(/`([^`\n]*)`/g, (code, text) => (/\[S\d+\]/.test(text) ? text : code));
+}
+
 /** [S3] becomes a link that the answer renders as a chip. */
 export function linkCitations(answer: string): string {
-  return answer.replace(/\[S(\d+)\](?!\()/g, "[$1](#S$1)");
+  return withoutCodeMarks(answer).replace(/\[S(\d+)\](?!\()/g, "[$1](#S$1)");
 }
 
 /** The answer without its citation numbers, for copying. */
 export function plainAnswer(answer: string): string {
-  return answer.replace(/ ?\[S\d+\]/g, "");
+  return withoutCodeMarks(answer).replace(/ ?\[S\d+\]/g, "");
 }
 
 /** Cuts a text into parts, marking every quote. Without quotes, all of it is marked. */

@@ -106,6 +106,14 @@ it("turns citations into links, and leaves other brackets alone", () => {
   );
 });
 
+it("takes citations out of code marks, and leaves other code alone", () => {
+  expect(linkCitations("Rule: `[S3]` and `[S4][S5]`, but `Shop now` stays")).toBe(
+    "Rule: [3](#S3) and [4](#S4)[5](#S5), but `Shop now` stays",
+  );
+  expect(linkCitations("`Shop now` [S1] or `Explore`")).toBe("`Shop now` [1](#S1) or `Explore`");
+  expect(plainAnswer("Rule `[S3]`. Use `Shop now`.")).toBe("Rule. Use `Shop now`.");
+});
+
 describe("highlighting", () => {
   const marked = (text: string, quotes: string[]) =>
     highlight(text, quotes)
