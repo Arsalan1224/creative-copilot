@@ -1,5 +1,6 @@
 """The grading itself: a grader that can't fail proves nothing."""
 
+import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -89,6 +90,25 @@ def test_citation_checks(checks, good, bad):
     assert list(run_checks(checks, turn("x", bad), FACTS)) == list(checks)
 
 
+@pytest.mark.parametrize(
+    ("answer", "problem"),
+    [
+        ("00:00–00:05 snow, 00:05–00:10 bed", None),
+        ("0:00 snow, then at 0:05 a bed", None),
+        ("00:00–00:05 snow", None),  # 5 is named as an end
+        ("00:00 snow", "near second 5"),
+        ("Snow and a bed.", "near second 0, 5"),
+        ("00:00 snow, 00:05 bed, 00:07 a price", r"no source has: \[7\]"),
+    ],
+)
+def test_times_must_be_there_and_come_from_a_source(answer, problem):
+    sources = [cite(location="00:00–00:05"), cite(location="00:05–00:10")]
+    problems = run_checks({"times": [0, 5]}, turn(answer, sources), FACTS)
+    assert bool(problems) == bool(problem)
+    if problem:
+        assert re.search(problem, problems["times"])
+
+
 def test_a_turn_that_failed_never_passes():
     problems = run_checks({}, turn("", status="error", error="Busy"), FACTS)
     assert problems == {"answered": "Busy"}
@@ -98,7 +118,7 @@ def test_a_turn_that_failed_never_passes():
 
 
 def test_the_dataset_is_complete():
-    assert [item["id"] for item in ITEMS] == [f"E{n}" for n in range(1, 11)]
+    assert [item["id"] for item in ITEMS] == [f"E{n}" for n in range(1, 13)]
     for item in ITEMS:
         assert item["ask"]
         assert set(item["checks"]) <= set(_CHECKS)
@@ -219,6 +239,20 @@ async def test_missing_files_are_named(monkeypatch, tmp_path):
     monkeypatch.setattr(runner, "get_embeddings", lambda: None)
     with pytest.raises(NotReady, match="brand_guide.pdf is missing"):
         await runner.prepare(tmp_path, [], 0)
+
+
+def test_an_item_without_its_own_file_is_skipped(tmp_path, capsys):
+    kept, skipped = runner._without_missing_files(ITEMS, tmp_path)
+    assert skipped == ["E11", "E12"]
+    assert len(kept) == 10
+    assert "E11: skipped, sample_ad.mp4 is not in" in capsys.readouterr().out
+    (tmp_path / "sample_ad.mp4").write_text("x")
+    assert runner._without_missing_files(ITEMS, tmp_path) == (ITEMS, [])
+
+
+async def test_only_skipped_items_are_not_a_success(monkeypatch, tmp_path):
+    with pytest.raises(NotReady, match="E11, E12 have no file"):
+        await runner.prepare(tmp_path, ["E11", "E12"], 0)
 
 
 async def test_missing_ads_are_named(db, monkeypatch, tmp_path):

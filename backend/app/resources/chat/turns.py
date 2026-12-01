@@ -26,7 +26,7 @@ from app.resources.chat.access import pseudonym
 from app.resources.chat.models import ChatTurn
 from app.resources.chat.schemas import TurnOut
 from app.resources.engine.agent import build_agent
-from app.resources.engine.prompt import PROMPT_VERSION
+from app.resources.engine.prompt import PROMPT_VERSION, with_files
 from app.resources.engine.stream import EmptyReplyError, Event, TurnStream
 from app.resources.engine.tools import ToolContext
 from app.utils.db.postgres import get_engine
@@ -145,8 +145,11 @@ class Turn:
         config = self._config()
         state = await self._agent.aget_state(config)
         await self._context.load(state.values.get("messages", []))
+        async with AsyncSession(get_engine()) as session:
+            files = await services.files_sent_with(session, self._conversation_id, self.id)
+        self._context.attached = set(files)
         async for mode, data in self._agent.astream(
-            {"messages": [HumanMessage(self._question)]},
+            {"messages": [HumanMessage(with_files(self._question, files))]},
             config,
             stream_mode=["messages", "updates"],
         ):

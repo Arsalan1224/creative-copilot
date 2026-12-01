@@ -5,7 +5,6 @@ import { useEffect, useState } from "react";
 
 import { ChatView } from "@/components/chat-view";
 import { ErrorBoundary } from "@/components/error-boundary";
-import { FilesMenu } from "@/components/files-menu";
 import { Sidebar } from "@/components/sidebar";
 import { SourcePanel } from "@/components/source-panel";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -39,7 +38,6 @@ export default function Home() {
           >
             <Menu size={20} />
           </button>
-          <FilesMenu />
           <div className="ml-auto">
             <ThemeToggle />
           </div>

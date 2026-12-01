@@ -140,6 +140,36 @@ async def add_guide(chat, name="guide.pdf", text="Write hooks in sentence case")
         await session.commit()
 
 
+async def test_the_agent_knows_which_files_came_with_a_message(client, chat, model):
+    await add_guide(chat, "first.pdf")
+    await add_guide(chat, "a <b>.txt")
+    model.replies = [say("One"), say("Two"), say("Three")]
+    await ask(client, chat, "What is this?")
+    await ask(client, chat, "Thanks")
+    await add_guide(chat, "second.mp4")
+    await ask(client, chat, "How about now?")
+    asked = [[m.text for m in seen if m.type == "human"] for seen in model.seen]
+    first = "<attached>\nfirst.pdf\na &lt;b&gt;.txt\n</attached>\nWhat is this?"
+    last = "<attached>\nsecond.mp4\n</attached>\nHow about now?"
+    assert asked[0] == [first]
+    assert asked[1] == [first, "Thanks"]
+    assert asked[2] == [first, "Thanks", last]
+    # The screen shows the question as it was asked.
+    assert [t["question"] for t in await history(client, chat)] == [
+        "What is this?",
+        "Thanks",
+        "How about now?",
+    ]
+
+
+async def test_files_of_another_chat_are_not_named(client, chat, model):
+    other = (await client.post("/conversations")).json()["id"]
+    await add_guide(other, "secret.pdf")
+    model.replies = [say("Hello")]
+    await ask(client, chat, "Hi")
+    assert "attached" not in model.seen[0][-1].text
+
+
 async def test_a_turn_shows_thinking_then_tools_then_the_answer(client, chat, model):
     await add_guide(chat)
     model.replies = [

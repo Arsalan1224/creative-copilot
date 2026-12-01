@@ -161,6 +161,8 @@ async def test_a_missing_key_is_named(session, monkeypatch):
         ("application/pdf", 3, 3, "page 3"),
         ("application/pdf", 3, 4, "pages 3–4"),
         ("text/plain", 12, 20, "lines 12–20"),
+        ("video/mp4", 5, 10, "00:05–00:10"),
+        ("video/quicktime", 75, 75, "01:15"),
     ],
 )
 def test_locations(media_type, start, end, expected):

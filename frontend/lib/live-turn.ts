@@ -4,6 +4,7 @@ import type { Step, ToolStep } from "./api";
 export type LiveTurn = {
   id?: string; // known once the server has accepted the question
   question: string;
+  files: string[]; // ids of the files that were sent with it
   timeline: Step[];
   answer: string;
   startedAt: number;
@@ -12,9 +13,10 @@ export type LiveTurn = {
   error: string | null;
 };
 
-export function newLiveTurn(question: string, now: number): LiveTurn {
+export function newLiveTurn(question: string, now: number, files: string[] = []): LiveTurn {
   return {
     question,
+    files,
     timeline: [],
     answer: "",
     startedAt: now,

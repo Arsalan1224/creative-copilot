@@ -1,4 +1,5 @@
 import type { AdData, Citation, Metrics, ToolStep, Turn } from "./api";
+import { isVideo } from "./text";
 
 /** Where a part of an answer came from: words in a file, or rows of the ad database. */
 export type Evidence =
@@ -11,6 +12,59 @@ export function evidenceOf(turn: Pick<Turn, "answer" | "citations" | "timeline">
     .filter((step): step is ToolStep & { data: AdData } => step.type === "tool" && !!step.data)
     .map((step) => ({ kind: "data" as const, step, answer: turn.answer }));
   return [...documents, ...data];
+}
+
+export type VideoGroup = { kind: "video"; filename: string; citations: Citation[] };
+
+/** The moments of one video belong together; everything else stays in order. */
+export function groupVideos(sources: Evidence[]): { videos: VideoGroup[]; others: Evidence[] } {
+  const videos = new Map<string, VideoGroup>();
+  const others: Evidence[] = [];
+  for (const source of sources) {
+    if (source.kind === "data" || !isVideo(source.citation.filename)) {
+      others.push(source);
+      continue;
+    }
+    const { document_id: id, filename } = source.citation;
+    const group = videos.get(id) ?? { kind: "video", filename, citations: [] };
+    group.citations.push(source.citation);
+    videos.set(id, group);
+  }
+  return { videos: [...videos.values()], others };
+}
+
+export type Moment = {
+  time: string;
+  heard: "spoken" | "shown" | "seen" | null;
+  text: string;
+  start: number;
+  end: number;
+  whole: boolean; // about the whole video
+};
+
+const KINDS = { Spoken: "spoken", "On screen": "shown", Seen: "seen" } as const;
+const LINE = /^(Spoken|On screen|Seen): (.*)$/;
+
+/** A cited passage of a video in one line: what is said there, or shown, or seen. */
+export function momentOf(citation: Citation): Moment {
+  const [start, end = start] = citation.location.split("–").map(toSeconds);
+  const whole = citation.section === "Summary";
+  const quote = citation.quotes[0] ?? "";
+  const lines = [quote, citation.snippet].flatMap((text) => text.split("\n"));
+  const first = quote.split("\n")[0].replace(LINE, "$2");
+  const found = lines.map((line) => line.match(LINE)).find((m) => m && m[2].includes(first));
+  return {
+    time: whole ? "Whole video" : citation.location,
+    heard: found && !whole ? KINDS[found[1] as keyof typeof KINDS] : null,
+    text: first || (found ? found[2] : citation.snippet),
+    start,
+    end,
+    whole,
+  };
+}
+
+function toSeconds(clock: string): number {
+  return clock.split(":").reduce((total, part) => total * 60 + Number(part), 0);
 }
 
 /** What a turn used. Files that were searched but not cited count only if none was cited. */
@@ -90,4 +144,9 @@ export function launchDates({ launched_from: from, launched_to: to }: AdData): s
   if (from && to) return `Launched ${from} to ${to}`;
   if (from) return `Launched from ${from}`;
   return to ? `Launched until ${to}` : "All launch dates";
+}
+
+export function isSame(a: Evidence, b: Evidence | null): boolean {
+  if (a.kind === "document") return b?.kind === "document" && a.citation === b.citation;
+  return b?.kind === "data" && a.step === b.step;
 }

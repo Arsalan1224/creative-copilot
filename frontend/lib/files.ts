@@ -17,6 +17,7 @@ export const isWaiting = (file: UploadedDocument) =>
 // Sending the bytes is the first half; the steps on the server share the second.
 const STAGES: Record<string, { label: string; progress: number }> = {
   reading: { label: "Reading", progress: 65 },
+  "watching the video": { label: "Watching the video", progress: 65 },
   saving: { label: "Saving", progress: 95 },
 };
 

@@ -7,6 +7,9 @@ from typing import Literal
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+# Vercel refuses requests over 4.5 MB itself, without a message a user could read.
+VERCEL_MAX_MB = 4
+
 
 class Settings(BaseSettings):
     # Blank variables count as unset, so a half-filled .env still works.
@@ -30,6 +33,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     gemini_chat_model: str = "gemini-3.5-flash-lite"
     gemini_judge_model: str = "gemini-3.5-flash-lite"
+    # Watches uploaded videos, whichever provider answers.
+    gemini_video_model: str = "gemini-3.5-flash-lite"
     thinking_level: Literal["minimal", "low", "medium", "high"] = "medium"
 
     openai_compatible_base_url: str | None = None
@@ -42,6 +47,8 @@ class Settings(BaseSettings):
 
     # Vercel accepts requests up to 4.5 MB, so set 4 there.
     max_upload_mb: int = 10
+    max_video_mb: int = 50
+    max_video_seconds: int = 180
     # Drops passages that are clearly unrelated. It can not prove that a topic is covered: in our
     # tests real answers scored from 0.65, but some uncovered questions reached 0.69.
     min_similarity: float = 0.61
@@ -68,6 +75,11 @@ class Settings(BaseSettings):
     @property
     def max_upload_bytes(self) -> int:
         return self.max_upload_mb * 1024 * 1024
+
+    @property
+    def max_video_bytes(self) -> int:
+        limit = min(self.max_video_mb, VERCEL_MAX_MB) if self.vercel else self.max_video_mb
+        return limit * 1024 * 1024
 
     @property
     def psycopg_url(self) -> str:

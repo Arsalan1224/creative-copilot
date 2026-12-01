@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { ExampleQuestions } from "./example-questions";
 import { Logo } from "./logo";
 import { MessageInput } from "./message-input";
+import { useAttachments } from "./attachments";
 import { LiveTurnView, SavedTurnView } from "./turn-view";
 import { api } from "@/lib/api";
 import { keys } from "@/lib/query-client";
@@ -35,15 +36,13 @@ export function ChatView() {
   const busy = runningElsewhere || (live !== undefined && live.state !== "failed");
   const empty = turns.length === 0 && !live;
 
+  const files = useAttachments(turns);
+
   const { list, away, jump } = useStickToBottom(id, [turns.length, live]);
 
   const input = (
     <>
-      <MessageInput
-        busy={busy}
-        canStop={live?.state === "running"}
-        lastQuestionAt={turns.at(-1)?.created_at}
-      />
+      <MessageInput busy={busy} canStop={live?.state === "running"} turns={turns} />
       <p className="mt-2 text-center text-xs text-soft">
         Please don&apos;t upload private files. AI can make mistakes; check the sources.
       </p>
@@ -80,7 +79,7 @@ export function ChatView() {
           <Logo size={68} />
           <h1 className="mt-6 text-4xl font-semibold tracking-tight">How can I help you?</h1>
           <p className="mt-3 mb-8 text-lg text-soft">
-            Ask about your ads, or attach a brand guide or brief.
+            Ask about your ads, or attach a brand guide, brief or video.
           </p>
           {input}
           <ExampleQuestions />
@@ -93,10 +92,11 @@ export function ChatView() {
                 <SavedTurnView
                   key={turn.id}
                   turn={turn}
+                  files={files.of(turn.id)}
                   canRetry={index === turns.length - 1 && !live}
                 />
               ))}
-              {live && <LiveTurnView turn={live} />}
+              {live && <LiveTurnView turn={live} files={files.byId(live.files)} />}
             </div>
           </div>
           {away && (

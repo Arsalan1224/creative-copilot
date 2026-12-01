@@ -10,6 +10,7 @@ import json
 import logging
 import statistics
 import sys
+from collections.abc import Iterable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +44,7 @@ from app.utils.llm import MissingSettingError, get_chat_model, get_embeddings
 from app.utils.llm_errors import MESSAGES, LLMProblem
 
 DATASET = Path(__file__).with_name("dataset.yaml")
+# In every chat, unless an item names its own.
 SAMPLE_FILES = ("brand_guide.pdf", "campaign_brief.txt")
 JUDGE_PASS = 0.7
 PASS_RATE = 0.9
@@ -78,6 +80,7 @@ class Evaluator:
         self.results: dict[str, Result] = {}
         self.judge_model: BaseChatModel | None = get_chat_model(model=get_settings().judge_model)
         self.conversations: list[UUID] = []
+        self.skipped: list[str] = []
         self.stopped: str | None = None  # why the rest can't be asked
         self._facts, self._files, self._pause_s = facts, files, pause_s
         self._turns: dict[str, TurnOut] = {}
@@ -130,7 +133,7 @@ class Evaluator:
         return result
 
     async def _ask_once(self, item: dict) -> TurnOut:
-        conversation_id = await self.new_chat()
+        conversation_id = await self.new_chat(item.get("files", SAMPLE_FILES))
         async with create_pool() as pool:
             for message in item["ask"]:
                 turn = await (await self._start(pool, conversation_id, message)).wait()
@@ -138,14 +141,14 @@ class Evaluator:
                     break
             return turn
 
-    async def new_chat(self) -> UUID:
-        """With both sample files."""
+    async def new_chat(self, names: Iterable[str]) -> UUID:
+        """With these sample files."""
         async with _session() as session:
             conversation = await chat.create(session, None)
         self.conversations.append(conversation.id)
-        for name, data in self._files.items():
+        for name in names:
             async with _session() as session:
-                await uploads.upload(session, conversation.id, name, data)
+                await uploads.upload(session, conversation.id, name, self._files[name])
         return conversation.id
 
     async def _start(self, pool, conversation_id: UUID, message: str) -> turns.Turn:
@@ -173,12 +176,15 @@ async def prepare(samples: Path, only: list[str], pause_s: float) -> Evaluator:
     items = yaml.safe_load(DATASET.read_text(encoding="utf-8"))
     if only:
         items = [item for item in items if item["id"] in only]
+    items, skipped = _without_missing_files(items, samples)
+    if not items:
+        raise NotReady(f"nothing to ask, {', '.join(skipped)} have no file.")
     try:
         get_chat_model(), get_embeddings()
     except MissingSettingError as error:
         raise NotReady(f"{error}. Copy .env.example to .env and fill it in.") from error
     files = {}
-    for name in SAMPLE_FILES:
+    for name in sorted({name for item in items for name in item.get("files", SAMPLE_FILES)}):
         path = samples / name
         if not path.is_file():
             raise NotReady(f"{path} is missing. Run this from the project folder.")
@@ -190,9 +196,24 @@ async def prepare(samples: Path, only: list[str], pause_s: float) -> Evaluator:
             )
         facts = await load_facts(session)
     evaluator = Evaluator(items, facts, files, pause_s)
-    await _process(await evaluator.new_chat())
+    evaluator.skipped = skipped
+    await _process(await evaluator.new_chat(files))
     await get_engine().dispose()  # the questions run in another event loop
     return evaluator
+
+
+def _without_missing_files(items: list[dict], samples: Path) -> tuple[list[dict], list[str]]:
+    """Leaves out items whose own file is not here. The sample documents must be there."""
+    kept, skipped = [], []
+    for item in items:
+        own = set(item.get("files", ())) - set(SAMPLE_FILES)
+        missing = sorted(name for name in own if not (samples / name).is_file())
+        if missing:
+            skipped.append(item["id"])
+            print(f"{item['id']}: skipped, {', '.join(missing)} is not in {samples}")
+        else:
+            kept.append(item)
+    return kept, skipped
 
 
 async def _process(conversation_id: UUID) -> None:
@@ -293,6 +314,7 @@ def report(evaluator: Evaluator, name: str, url: str | None) -> dict[str, Any]:
         "prompt_version": PROMPT_VERSION,
         "passed": sum(result.passed for result in results),
         "total": len(evaluator.items),
+        "skipped": evaluator.skipped,
         "median_latency_ms": round(statistics.median(times)) if times else None,
         "median_cost_usd": round(statistics.median(costs), 6) if costs else None,
         "total_cost_usd": round(sum(costs), 6) if costs else None,

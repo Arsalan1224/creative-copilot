@@ -74,15 +74,25 @@ export function seconds(ms: number): string {
 }
 
 export const MAX_UPLOAD_MB = Number(process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 10);
-export const ACCEPTED = [".pdf", ".txt", ".md"];
+// A host that limits uploads limits videos too, so that limit counts if this one is not set.
+export const MAX_VIDEO_MB = Number(
+  process.env.NEXT_PUBLIC_MAX_VIDEO_MB ?? process.env.NEXT_PUBLIC_MAX_UPLOAD_MB ?? 50,
+);
+const VIDEOS = [".mp4", ".mov"];
+export const ACCEPTED = [".pdf", ".txt", ".md", ...VIDEOS];
+
+/** The server keeps the ending of a name, so it tells what kind of file it is. */
+export function isVideo(name: string): boolean {
+  return VIDEOS.some((extension) => name.toLowerCase().endsWith(extension));
+}
 
 /** Why a file can't be uploaded, or null. The server checks the content as well. */
 export function fileProblem(file: { name: string; size: number }): string | null {
   const name = file.name.toLowerCase();
   if (!ACCEPTED.some((extension) => name.endsWith(extension)))
-    return "Only PDF, TXT and MD files are supported.";
+    return "Only PDF, TXT, MD, MP4 and MOV files are supported.";
   if (file.size === 0) return "This file is empty.";
-  if (file.size > MAX_UPLOAD_MB * 1024 * 1024)
-    return `This file is larger than ${MAX_UPLOAD_MB} MB.`;
+  const limit = isVideo(name) ? MAX_VIDEO_MB : MAX_UPLOAD_MB;
+  if (file.size > limit * 1024 * 1024) return `This file is larger than ${limit} MB.`;
   return null;
 }

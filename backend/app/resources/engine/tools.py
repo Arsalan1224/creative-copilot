@@ -21,6 +21,7 @@ from app.config import get_settings
 from app.resources.ads import services as ads
 from app.resources.ads.schemas import AggregateQuery, RankQuery
 from app.resources.engine.citations import Source, Sources
+from app.resources.ingestion.mp4 import is_video
 from app.resources.retrieval import services as retrieval
 from app.resources.retrieval.schemas import Passage
 from app.resources.uploads import services as uploads
@@ -28,8 +29,9 @@ from app.resources.uploads.schemas import DocumentOut
 from app.utils.db.postgres import get_engine
 
 Output = tuple[str, dict[str, Any]]
-# A longer document is searched instead: it would crowd out everything else.
-MAX_READ_CHUNKS = 20
+# A longer document is searched instead: it would crowd out everything else. The limit is on
+# the text and not on the number of passages, because a video has many short ones.
+MAX_READ_CHARS = 40_000
 # The number in "guide (2).pdf"
 _NUMBER = re.compile(r" \(\d+\)(?=\.[^.]+$)")
 
@@ -42,6 +44,7 @@ class ToolContext:
     sources: Sources = field(default_factory=Sources)
     last_ad_ids: list[str] = field(default_factory=list)
     document_ids: set[str] = field(default_factory=set)
+    attached: set[str] = field(default_factory=set)  # names of the files sent with the question
     embedding_tokens: int = 0
     # Model replies that are not part of the conversation, such as a summary. Their cost counts.
     extra_replies: list[AIMessage] = field(default_factory=list)
@@ -139,6 +142,7 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
         rows = [
             {
                 "file": document.filename,
+                "kind": "video" if is_video(document.media_type) else "document",
                 "status": document.status,
                 "problem": document.error or document.warning,
                 "pages": document.page_count,
@@ -146,11 +150,12 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             }
             for document in documents
         ]
-        text = json.dumps(rows, ensure_ascii=False) + _versions(documents)
+        text = json.dumps(rows, ensure_ascii=False) + _versions(documents, context.attached)
         return text, {"summary": _count(len(rows), "file")}
 
     async def read_document(file: str) -> Output:
-        """The whole text of one short file. For summaries, and for checks against its rules."""
+        """The whole text of one short file, or the timeline of a video. For summaries, key
+        moments, and checks against its rules."""
         async with _session() as session:
             documents = await uploads.list_documents(session, context.conversation_id)
             document = next((d for d in documents if d.filename == file), None)
@@ -160,12 +165,12 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
                 return f"The file is {document.status}. {document.error or ''}", {
                     "summary": f"The file is {document.status}"
                 }
-            if (document.chunk_count or 0) > MAX_READ_CHUNKS:
-                return "This file is too long to read at once. Search it, section by section.", {
-                    "summary": "Too long, searching instead"
-                }
             passages = await retrieval.read_document(session, context.conversation_id, document.id)
-        return _found(passages, _versions(documents, {file}))
+        if sum(len(passage.text) for passage in passages) > MAX_READ_CHARS:
+            return "This file is too long to read at once. Search it, section by section.", {
+                "summary": "Too long, searching instead"
+            }
+        return _found(passages, _versions(documents, context.attached, {file}))
 
     async def search_documents(query: str, file: str | None = None) -> Output:
         """Passages from this chat's files that are about the query."""
@@ -193,7 +198,7 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
                 "files": [d.filename for d in documents if d.status == "ready"],
             }
         found_in = {passage.filename for passage in result.passages}
-        return _found(result.passages, notes + _versions(documents, found_in))
+        return _found(result.passages, notes + _versions(documents, context.attached, found_in))
 
     def _found(passages: list[Passage], notes: str = "") -> Output:
         sources = [context.sources.add(passage) for passage in passages]
@@ -270,7 +275,9 @@ def _no_such_file(documents: list[DocumentOut]) -> Output:
     return f"There is no such file. Files in this chat: {names}.", {"summary": "No such file"}
 
 
-def _versions(documents: list[DocumentOut], used: set[str] | None = None) -> str:
+def _versions(
+    documents: list[DocumentOut], attached: set[str], used: set[str] | None = None
+) -> str:
     """A note if files differ only in a number, such as guide.pdf and guide (2).pdf."""
     groups: dict[str, list[DocumentOut]] = {}
     for document in documents:  # newest first
@@ -279,6 +286,12 @@ def _versions(documents: list[DocumentOut], used: set[str] | None = None) -> str
     note = ""
     for group in groups.values():
         if len(group) < 2 or (used is not None and not used & {d.filename for d in group}):
+            continue
+        if sent := [_safe(d.filename) for d in group if d.filename in attached]:
+            note += (
+                f"\nThere are other versions, but the user sent {', '.join(sent)} with this "
+                "question: use that, unless the question is about another one."
+            )
             continue
         names = ", ".join(
             f"{_safe(d.filename)} (uploaded {d.created_at.astimezone(zone):%d %B, %H:%M})"

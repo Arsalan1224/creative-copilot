@@ -7,8 +7,8 @@ from uuid import UUID
 
 from sqlalchemy.exc import InterfaceError, OperationalError
 
-from app.resources.ingestion import jobs
-from app.resources.ingestion.chunker import chunk_lines
+from app.resources.ingestion import jobs, video
+from app.resources.ingestion.chunker import ChunkDraft, chunk_lines
 from app.resources.ingestion.embedder import embed_texts
 from app.resources.ingestion.errors import (
     DocumentRemoved,
@@ -17,6 +17,7 @@ from app.resources.ingestion.errors import (
     TransientIngestionError,
 )
 from app.resources.ingestion.extractor import extract
+from app.resources.ingestion.mp4 import is_video
 from app.utils.langfuse_client import observe
 
 logger = logging.getLogger(__name__)
@@ -54,6 +55,35 @@ def process_document(document_id: UUID) -> None:
 def _process(document: jobs.ClaimedDocument) -> dict[str, Any]:
     """Returns the result in short, for the trace."""
     deadline = time.monotonic() + TIME_LIMIT_S
+    if is_video(document.media_type):
+        chunks, page_count, warning = _watch(document, deadline)
+    else:
+        chunks, page_count, warning = _read(document)
+    if len(chunks) > MAX_CHUNKS:
+        raise IngestionError(
+            "This document is too long to process. Split it into smaller files and upload those."
+        )
+    vectors = embed_texts(
+        [chunk.text_to_embed for chunk in chunks],
+        deadline,
+        lambda done: jobs.set_stage(document.id, f"embedding {done}/{len(chunks)}"),
+    )
+    jobs.set_stage(document.id, "saving")
+    with observe("save_chunks", input={"chunks": len(chunks)}):
+        jobs.finish(document.id, chunks, vectors, page_count=page_count, warning=warning)
+    logger.info("Document %s is ready with %s chunks", document.id, len(chunks))
+    return {"status": "ready", "chunks": len(chunks), "warning": warning}
+
+
+def _watch(
+    document: jobs.ClaimedDocument, deadline: float
+) -> tuple[list[ChunkDraft], int | None, str | None]:
+    jobs.set_stage(document.id, "watching the video")
+    timeline = video.watch(document.data, document.media_type, deadline)
+    return video.chunks(timeline), None, timeline.warning
+
+
+def _read(document: jobs.ClaimedDocument) -> tuple[list[ChunkDraft], int | None, str | None]:
     with observe("extract_text", input={"file": document.filename}) as step:
         extraction = extract(document.data, document.media_type)
         step.update(
@@ -76,26 +106,7 @@ def _process(document: jobs.ClaimedDocument) -> dict[str, Any]:
                 for chunk in chunks
             ]
         )
-    if len(chunks) > MAX_CHUNKS:
-        raise IngestionError(
-            "This document is too long to process. Split it into smaller files and upload those."
-        )
-    vectors = embed_texts(
-        [chunk.text_to_embed for chunk in chunks],
-        deadline,
-        lambda done: jobs.set_stage(document.id, f"embedding {done}/{len(chunks)}"),
-    )
-    jobs.set_stage(document.id, "saving")
-    with observe("save_chunks", input={"chunks": len(chunks)}):
-        jobs.finish(
-            document.id,
-            chunks,
-            vectors,
-            page_count=extraction.page_count,
-            warning=extraction.warning,
-        )
-    logger.info("Document %s is ready with %s chunks", document.id, len(chunks))
-    return {"status": "ready", "chunks": len(chunks), "warning": extraction.warning}
+    return chunks, extraction.page_count, extraction.warning
 
 
 def _try_again(document: jobs.ClaimedDocument, error: Exception) -> None:

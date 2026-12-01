@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession
 
 from app.config import get_settings
 from app.resources.chat.access import chat_not_found, pseudonym
-from app.resources.chat.models import ChatTurn, Conversation
+from app.resources.chat.models import ChatTurn, Conversation, ConversationDocument
 from app.resources.chat.schemas import ConversationDetail, ConversationOut, TurnOut
 from app.resources.uploads.services import delete_unused, lock_documents, unlink
 from app.utils.db.postgres import get_lock_engine
@@ -195,6 +195,26 @@ async def start_turn(session: AsyncSession, conversation_id: UUID, turn: ChatTur
         conversation.updated_at = func.now()
         session.add(turn)
         return conversation.visitor_id
+
+
+async def files_sent_with(session: AsyncSession, conversation_id: UUID, turn_id: UUID) -> list[str]:
+    """Names of the files that were added since the question before this one, oldest first."""
+    this = await session.scalar(select(ChatTurn.created_at).where(ChatTurn.id == turn_id))
+    before = (
+        select(func.max(ChatTurn.created_at))
+        .where(ChatTurn.conversation_id == conversation_id, ChatTurn.created_at < this)
+        .scalar_subquery()
+    )
+    names = await session.scalars(
+        select(ConversationDocument.filename)
+        .where(
+            ConversationDocument.conversation_id == conversation_id,
+            ConversationDocument.created_at <= this,
+            or_(before.is_(None), ConversationDocument.created_at > before),
+        )
+        .order_by(ConversationDocument.created_at)
+    )
+    return list(names)
 
 
 async def finish_turn(session: AsyncSession, turn_id: UUID, **values: object) -> TurnOut:

@@ -16,6 +16,7 @@ from app.resources.chat.access import chat_not_found
 from app.resources.chat.models import Conversation, ConversationDocument
 from app.resources.ingestion import jobs
 from app.resources.ingestion.extractor import PDF, decode
+from app.resources.ingestion.mp4 import is_video
 from app.resources.uploads.models import Document, DocumentBlob
 from app.resources.uploads.schemas import DocumentOut
 from app.resources.uploads.validation import check_file, safe_filename
@@ -85,8 +86,8 @@ async def get_file(
     data = await session.scalar(
         select(DocumentBlob.data).where(DocumentBlob.document_id == document_id)
     )
-    content_type = PDF
-    if document.media_type != PDF:
+    content_type = document.media_type
+    if document.media_type != PDF and not is_video(document.media_type):
         data, content_type = decode(data).encode(), "text/plain; charset=utf-8"
     return data, {
         "Content-Type": content_type,

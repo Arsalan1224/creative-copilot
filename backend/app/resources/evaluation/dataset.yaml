@@ -1,4 +1,5 @@
-# The evaluation set. Every item runs in its own new chat with both sample files.
+# The evaluation set. Every item runs in its own new chat with both sample documents, or with the
+# files it names. If one of those is not in sample_data, the item is skipped.
 #
 # ask:        the messages, in order. The last answer is graded.
 # checks:     done by code, all must hold (see checks.py). Names such as top_ctr are facts
@@ -114,3 +115,38 @@
   checks:
     says: "AD-9999.{0,80}(n't|not|no)\\b|(n't|not|no)\\b.{0,80}AD-9999"
     never_says: "ROAS[^.]{0,30}\\d+\\.\\d"
+
+- id: E11
+  type: video
+  files: [brand_guide.pdf, campaign_brief.txt, sample_ad.mp4]
+  ask: ["Summarise the video I uploaded and list the key moments with timestamps."]
+  checks:
+    # Where the scenes of the sample ad really begin, measured from its frames.
+    times: [0, 5, 10, 16, 22, 26]
+    cites: {file: sample_ad.mp4, at_least: 5, location: "00:"}
+    mentions: ["Remember the first cold night", "Find yours"]
+  reference: >
+    Says that the video is an ad for quilts by Marigold & Thread. Lists its scenes in order, each
+    with a time: the first cold night, snow and a falling thermometer (from 0:00); two blankets and
+    still cold, someone shivers in bed (0:05); 14 hours of stitching, a quilt covers the bed (0:10);
+    three weights, thin, medium and thick, for three rooms (0:16); it can be washed at home, a
+    quilt on a line (0:22); the brand name and "Find yours" (0:26). Nothing is invented, such as a
+    price or a discount.
+
+- id: E12
+  type: video and data
+  files: [brand_guide.pdf, campaign_brief.txt, sample_ad.mp4]
+  ask:
+    - "How does the opening of my video compare with the hooks of our five ads with the highest
+      CTR?"
+  checks:
+    ads: top_ctr
+    cites: {file: sample_ad.mp4, at_least: 1, location: "00:"}
+    mentions: ["first cold night"]
+  reference: >
+    The video opens with the spoken line "Remember the first cold night last year" and the text
+    "The first cold night", with snow at a window and a falling thermometer. The five ads are
+    {top_ctr}. The answer gives their hooks and really compares: it says in what way the opening
+    is like or unlike them, for example a calm question about a memory or situation against
+    shouting, medical claims or everyday situations. A list of hooks without a comparison is not
+    enough.

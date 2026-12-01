@@ -13,6 +13,7 @@ import {
 import type { Evidence } from "@/lib/evidence";
 import { applyEvent, fail, newLiveTurn, type LiveTurn } from "@/lib/live-turn";
 import { keys, queryClient } from "@/lib/query-client";
+import { splitFiles } from "@/lib/attachments";
 import type { PendingUpload } from "@/lib/files";
 import { fileProblem } from "@/lib/text";
 
@@ -92,7 +93,10 @@ export const useChat = create<State>((set, get) => {
 
   const stream = async (id: string, question: string) => {
     const controller = (controllers[id] = new AbortController());
-    set(({ live }) => ({ live: { ...live, [id]: newLiveTurn(question, Date.now()) } }));
+    const files = queryClient.getQueryData<UploadedDocument[]>(keys.uploads(id)) ?? [];
+    const turns = queryClient.getQueryData<ConversationDetail>(keys.conversation(id))?.turns ?? [];
+    const sent = splitFiles(files, turns).unsent.map((file) => file.id);
+    set(({ live }) => ({ live: { ...live, [id]: newLiveTurn(question, Date.now(), sent) } }));
     let ended = false;
     let silent = false;
     let timer: ReturnType<typeof setTimeout>;
@@ -228,6 +232,10 @@ export const useChat = create<State>((set, get) => {
             document,
             ...old.filter((other) => other.id !== document.id),
           ]);
+          // It is here already, so its preview does not have to be loaded.
+          // A copy, because the file on the disk may be moved or changed meanwhile.
+          const copy = await file.arrayBuffer().catch(() => null);
+          if (copy) queryClient.setQueryData(keys.file(id, document.id), new Blob([copy], { type: file.type }));
           get().dismissUpload(entry.key);
         } catch (error) {
           patchUpload(entry.key, { error: (error as Error).message });
@@ -241,6 +249,7 @@ export const useChat = create<State>((set, get) => {
       await api.removeFile(id, documentId);
       if (get().conversationId === id) set({ source: null }); // it may show this file
       queryClient.removeQueries({ queryKey: ["source", id] });
+      queryClient.removeQueries({ queryKey: keys.file(id, documentId) });
       queryClient.setQueryData<UploadedDocument[]>(keys.uploads(id), (old = []) =>
         old.filter((file) => file.id !== documentId),
       );
