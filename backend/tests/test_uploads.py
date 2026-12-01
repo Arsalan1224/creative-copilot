@@ -148,6 +148,35 @@ async def test_a_chat_shows_only_its_own_files_under_its_own_names(client, queue
     assert len(queued) == 1  # only linked, not processed again
 
 
+@pytest.mark.parametrize(
+    ("limits_", "status", "code"),
+    [
+        ({"uploads_per_hour": 1}, 429, "too_many_uploads"),
+        ({"max_files_per_chat": 1}, 409, "too_many_files"),
+        ({"max_stored_mb": 0}, 507, "storage_full"),
+    ],
+)
+async def test_upload_limits(client, queued, monkeypatch, limits_, status, code):
+    if code != "storage_full":
+        assert (await send(client, "a.txt", b"first")).status_code == 202
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(**limits_))
+    count = len(queued)
+    response = await send(client, "b.txt", b"second")
+    assert (response.status_code, response.json()["error"]["code"]) == (status, code)
+    assert len((await client.get("/uploads")).json()) == count  # nothing was kept
+    assert len(queued) == count
+
+
+async def test_a_known_file_does_not_count_as_an_upload(client, queued, monkeypatch):
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(uploads_per_hour=1))
+    for _ in range(3):
+        assert (await send(client, "a.txt", b"hello")).is_success
+    document = (await client.get("/uploads")).json()[0]["id"]
+    assert (await client.delete(f"/uploads/{document}")).status_code == 204
+    # removing it does not give the upload back
+    assert (await send(client, "a.txt", b"hello")).status_code == 429
+
+
 async def test_an_upload_to_an_unknown_chat(client):
     client.base_url = f"http://test/conversations/{uuid4()}"
     assert (await send(client, "a.txt", b"hello")).status_code == 404

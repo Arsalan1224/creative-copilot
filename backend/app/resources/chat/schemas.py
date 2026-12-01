@@ -29,12 +29,17 @@ class TurnOut(BaseModel):
     input_tokens: int | None
     output_tokens: int | None
     cost: float | None
+    thinking_ms: int | None
     latency_ms: int | None
     created_at: datetime
 
 
 class ConversationDetail(ConversationOut):
     turns: list[TurnOut]
+
+
+class TitleIn(BaseModel):
+    title: str
 
 
 class MessageIn(BaseModel):

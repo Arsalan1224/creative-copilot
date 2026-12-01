@@ -2,13 +2,15 @@ import asyncio
 import hashlib
 import logging
 import time
+from datetime import timedelta
 from urllib.parse import quote
 from uuid import UUID
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import get_settings
 from app.resources.chat.models import Conversation, ConversationDocument
 from app.resources.ingestion import jobs
 from app.resources.ingestion.extractor import PDF, decode
@@ -16,6 +18,7 @@ from app.resources.uploads.models import Document, DocumentBlob
 from app.resources.uploads.schemas import DocumentOut
 from app.resources.uploads.validation import check_file, safe_filename
 from app.utils.errors import AppError
+from app.utils.rate_limit import use
 from app.worker.tasks import enqueue_document
 
 logger = logging.getLogger(__name__)
@@ -46,6 +49,7 @@ async def upload(
             .values(**link, filename=filename)
             .on_conflict_do_update(index_elements=list(link), set_={"filename": filename})
         )
+        await _check_limits(session, conversation_id, processing=start)
     if start:
         await _queue(session, document_id)
     return await get_document(session, conversation_id, document_id), start
@@ -101,6 +105,33 @@ def _out(document: Document, link: ConversationDocument) -> DocumentOut:
     return out.model_copy(update={"filename": link.filename, "created_at": link.created_at})
 
 
+async def unlink(session: AsyncSession, conversation_id: UUID, document_id: UUID) -> None:
+    await session.execute(
+        delete(ConversationDocument).where(
+            ConversationDocument.conversation_id == conversation_id,
+            ConversationDocument.document_id == document_id,
+        )
+    )
+
+
+async def lock_documents(session: AsyncSession, conversation_id: UUID) -> list[UUID]:
+    """The chat's files, locked so that nobody can add them to another chat meanwhile."""
+    query = (
+        select(Document.id)
+        .join(ConversationDocument, ConversationDocument.document_id == Document.id)
+        .where(ConversationDocument.conversation_id == conversation_id)
+        .order_by(Document.id)
+        .with_for_update(of=Document)
+    )
+    return list(await session.scalars(query))
+
+
+async def delete_unused(session: AsyncSession, document_ids: list[UUID]) -> None:
+    """Deletes those that are in no chat any more, with their text and embeddings."""
+    is_used = select(ConversationDocument).where(ConversationDocument.document_id == Document.id)
+    await session.execute(delete(Document).where(Document.id.in_(document_ids), ~is_used.exists()))
+
+
 async def recover_stuck_documents() -> None:
     """Called when a status is read, so recovery does not depend on a worker starting."""
     global _last_recovery
@@ -142,8 +173,40 @@ async def _store(
     )
     if restarted_id:
         return restarted_id, True
-    existing_id = await session.scalar(select(Document.id).where(Document.sha256 == digest))
+    existing_id = await session.scalar(
+        select(Document.id)
+        .where(Document.sha256 == digest)
+        .with_for_update(read=True, key_share=True)  # it can't be deleted until it is linked
+    )
+    if existing_id is None:  # deleted at this very moment
+        return await _store(session, filename, media_type, data)
     return existing_id, False
+
+
+async def _check_limits(session: AsyncSession, conversation_id: UUID, *, processing: bool) -> None:
+    """Runs after the upload is stored, in the same transaction: an error undoes the upload."""
+    settings = get_settings()
+    in_chat = await session.scalar(
+        select(func.count())
+        .select_from(ConversationDocument)
+        .where(ConversationDocument.conversation_id == conversation_id)
+    )
+    if in_chat > settings.max_files_per_chat:
+        raise AppError(
+            409,
+            "too_many_files",
+            f"A chat can have {settings.max_files_per_chat} files. Remove one first.",
+        )
+    if not processing:
+        return
+    stored = await session.scalar(select(func.sum(Document.size_bytes)))
+    if stored > settings.max_stored_mb * 1024 * 1024:
+        raise AppError(507, "storage_full", "The storage of this demo is full.")
+    window = timedelta(hours=1)
+    if not await use(session, "upload", limit=settings.uploads_per_hour, window=window):
+        raise AppError(
+            429, "too_many_uploads", "Too many uploads right now. Please try again later."
+        )
 
 
 async def _queue(session: AsyncSession, document_id: UUID) -> None:

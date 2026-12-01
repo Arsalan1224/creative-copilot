@@ -6,7 +6,6 @@ end in the same place: the turn is saved, the chat is unlocked, and a last event
 
 import asyncio
 import logging
-import time
 from collections.abc import AsyncIterator
 from typing import Any
 from uuid import UUID, uuid4
@@ -66,6 +65,7 @@ class Turn:
         record = ChatTurn(id=self.id, question=self._question, trace_id=self.trace_id)
         record.conversation_id = self._conversation_id
         await services.start_turn(session, self._conversation_id, record)
+        self._emit(Event("start", {"id": str(self.id)}))
         self._task = asyncio.create_task(self._run())
         _tasks.add(self._task)
         self._task.add_done_callback(_tasks.discard)
@@ -92,7 +92,6 @@ class Turn:
         return self.result
 
     async def _run(self) -> None:
-        started = time.monotonic()
         status, code, message = "done", None, None
         try:
             async with asyncio.timeout(TURN_LIMIT_S) as limit:
@@ -102,7 +101,7 @@ class Turn:
         except Exception as error:
             logger.warning("Turn %s failed", self.id, exc_info=error)
             status, (code, message) = "error", _describe(error, timed_out=limit.expired())
-        latency_ms = round((time.monotonic() - started) * 1000)
+        latency_ms = self._stream.elapsed_ms()
         try:
             async with asyncio.timeout(SAVE_LIMIT_S):
                 await self._save(status, message, latency_ms)
@@ -123,7 +122,7 @@ class Turn:
     async def _answer(self) -> None:
         config = self._config()
         state = await self._agent.aget_state(config)
-        self._context.load(state.values.get("messages", []))
+        await self._context.load(state.values.get("messages", []))
         async for mode, data in self._agent.astream(
             {"messages": [HumanMessage(self._question)]},
             config,
@@ -171,6 +170,7 @@ class Turn:
                 citations=stream.citations,
                 input_tokens=stream.input_tokens,
                 output_tokens=stream.output_tokens,
+                thinking_ms=stream.thinking_ms,
                 latency_ms=latency_ms,
             )
 

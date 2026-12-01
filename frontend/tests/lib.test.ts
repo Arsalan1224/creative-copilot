@@ -1,0 +1,187 @@
+import { describe, expect, it } from "vitest";
+
+import { applyEvent, fail, newLiveTurn, type LiveTurn } from "../lib/live-turn";
+import { calculations, evidenceOf, usedIn, usedMetrics } from "../lib/evidence";
+import { describeFile, describePending } from "../lib/files";
+import { fileProblem, highlight, linkCitations, plainAnswer, seconds } from "../lib/text";
+
+const play = (...events: [string, any][]): LiveTurn =>
+  events.reduce(
+    (turn, [event, data], index) => applyEvent(turn, event, data, (index + 1) * 1000),
+    newLiveTurn("Q", 0),
+  );
+const tool = { id: "t1", name: "rank_ads", label: "Ranking ads" };
+
+describe("a live turn", () => {
+  it("joins thinking texts until a tool starts", () => {
+    const turn = play(
+      ["start", { id: "1" }],
+      ["thinking", { text: "a" }],
+      ["thinking", { text: "b" }],
+      ["tool_start", tool],
+      ["thinking", { text: "c" }],
+    );
+    expect(turn.id).toBe("1");
+    expect(turn.timeline.map((s) => (s.type === "thinking" ? s.text : s.label))).toEqual([
+      "ab",
+      "Ranking ads",
+      "c",
+    ]);
+  });
+
+  it("finishes the right tool", () => {
+    const turn = play(
+      ["tool_start", tool],
+      ["tool_start", { ...tool, id: "t2" }],
+      ["tool_end", { id: "t2", status: "done", summary: "5 ads" }],
+    );
+    expect(turn.timeline).toMatchObject([
+      { id: "t1", status: "running" },
+      { id: "t2", status: "done", summary: "5 ads" },
+    ]);
+  });
+
+  it("stops the thinking clock at the first token", () => {
+    const turn = play(["thinking", { text: "a" }], ["token", { text: "x" }], ["token", { text: "y" }]);
+    expect([turn.answer, turn.thinkingMs]).toEqual(["xy", 2000]);
+  });
+
+  it("takes back text that was not the answer", () => {
+    const turn = play(["token", { text: "Let me look" }], ["reset", {}]);
+    expect([turn.answer, turn.thinkingMs]).toEqual(["", null]);
+  });
+
+  it("keeps what arrived when it fails", () => {
+    const turn = play(["tool_start", tool], ["token", { text: "so far" }], ["error", { message: "Busy" }]);
+    expect(turn).toMatchObject({ answer: "so far", state: "failed", error: "Busy" });
+    expect(turn.timeline[0]).toMatchObject({ status: "stopped" });
+    expect(fail(turn, "Lost").error).toBe("Lost");
+  });
+});
+
+it("turns citations into links, and leaves other brackets alone", () => {
+  expect(linkCitations("A [S1][S12] [x](http://y) [Sale] [S1](z)")).toBe(
+    "A [1](#S1)[12](#S12) [x](http://y) [Sale] [S1](z)",
+  );
+});
+
+describe("highlighting", () => {
+  const marked = (text: string, quotes: string[]) =>
+    highlight(text, quotes)
+      .map((part) => (part.marked ? `<${part.text}>` : part.text))
+      .join("");
+
+  it.each([
+    ["one two three", ["two"], "one <two> three"],
+    ["one two three", ["three", "one"], "<one> two <three>"],
+    ["one two three", ["one two", "two three"], "<one two>< three>"],
+    ["one two three", ["one two three", "two"], "<one two three>"],
+    ["one two", [], "<one two>"],
+    ["one two", ["missing"], "<one two>"],
+    ["<b>one</b>", ["one"], "<b><one></b>"],
+  ])("%s with %j", (text, quotes, expected) => {
+    expect(marked(text, quotes)).toBe(expected);
+  });
+});
+
+it.each([
+  ["guide.PDF", 10, null],
+  ["photo.png", 10, "Only PDF, TXT and MD files are supported."],
+  ["a.txt", 0, "This file is empty."],
+  ["a.txt", 11 * 1024 * 1024, "This file is larger than 10 MB."],
+])("checks %s of %i bytes", (name, size, problem) => {
+  expect(fileProblem({ name, size })).toBe(problem);
+});
+
+it("shows at least one second", () => {
+  expect([seconds(200), seconds(6400)]).toEqual(["1s", "6s"]);
+});
+
+const metrics = {
+  spend: 191500,
+  impressions: 400000,
+  clicks: 5000,
+  purchases: 0,
+  revenue: 1084100,
+  roas: 5.66,
+  ctr_percent: 1.25,
+  cost_per_purchase: null,
+  cpc: 38.3,
+  conversion_rate_percent: 0,
+};
+
+it("shows how each number was calculated", () => {
+  const lines = calculations(metrics);
+  expect(lines[0]).toEqual({
+    key: "roas",
+    name: "ROAS",
+    value: "5.66",
+    formula: "revenue 1,084,100 ÷ spend 191,500",
+  });
+  expect(lines[1]).toMatchObject({ key: "ctr", value: "1.25%" });
+  expect(lines[2]).toMatchObject({ key: "cost_per_purchase", value: "not possible" });
+});
+
+it("lists documents and ad data, but not steps without data", () => {
+  const citation = { id: "S1" } as any;
+  const step = { type: "tool", id: "t", data: { ads: [] } } as any;
+  const turn = {
+    answer: "A",
+    citations: [citation],
+    timeline: [{ type: "thinking", text: "x" }, step, { type: "tool", id: "u", data: null }],
+  } as any;
+  expect(evidenceOf(turn)).toEqual([
+    { kind: "document", citation },
+    { kind: "data", step, answer: "A" },
+  ]);
+  expect(evidenceOf({ citations: [], timeline: [] } as any)).toEqual([]);
+});
+
+it.each([
+  ["The ROAS is 5.66.", undefined, ["roas"]],
+  ["It cost 38.3 per click, with spend of 191500.", undefined, ["cpc", "spend"]],
+  ["Spend: PKR 191,500", undefined, ["spend"]],
+  ["CTR 1.25%", "roas", ["roas", "ctr"]],
+  ["15.66 and 5.667 are other numbers", undefined, ["roas"]], // nothing found: the default
+])("shows the metrics used in %j", (answer, metric, keys) => {
+  expect([...usedMetrics({ metric, ads: [metrics as any] }, answer)].sort()).toEqual(keys.sort());
+});
+
+describe("what an answer used", () => {
+  const search = { type: "tool", name: "search_documents", status: "done", files: ["a.pdf", "b.pdf"] };
+  const rank = { type: "tool", name: "rank_ads", status: "done", files: [] };
+  const cite = { filename: "a.pdf" };
+  it.each([
+    [[search], [cite, cite], { files: ["a.pdf"], cited: true, adData: false }],
+    [[search], [], { files: ["a.pdf", "b.pdf"], cited: false, adData: false }],
+    [[rank], [], { files: [], cited: false, adData: true }],
+    [[{ ...rank, status: "failed" }], [], { files: [], cited: false, adData: false }],
+    [[search, rank], [cite], { files: ["a.pdf"], cited: true, adData: true }],
+    [[], [], { files: [], cited: false, adData: false }],
+  ])("%#", (timeline, citations, expected) => {
+    expect(usedIn({ timeline, citations } as any)).toEqual(expected);
+  });
+});
+
+it("shows progress only while there is something to wait for", () => {
+  const file = { status: "processing", stage: "embedding 20/40", error: null, warning: null } as any;
+  expect(describePending({ sent: 0.4, error: null } as any)).toMatchObject({
+    label: "Uploading 40%",
+    progress: 20,
+  });
+  expect(describePending({ sent: 0, error: "No" } as any).progress).toBeUndefined();
+  expect(describeFile(file)).toMatchObject({
+    label: "Creating embeddings 20 of 40",
+    progress: 80,
+  });
+  expect(describeFile({ ...file, stage: null })).toMatchObject({ label: "Waiting" });
+  expect(describeFile(file, true).progress).toBeUndefined();
+  expect(describeFile({ ...file, status: "ready", chunk_count: 1 })).toMatchObject({
+    state: "good",
+    label: "Ready · 1 passage",
+  });
+});
+
+it("copies an answer without citation numbers", () => {
+  expect(plainAnswer("Yes [S1][S12]. No [Sale].")).toBe("Yes. No [Sale].");
+});

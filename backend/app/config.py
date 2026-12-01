@@ -48,6 +48,11 @@ class Settings(BaseSettings):
 
     # All visitors together: they share one free AI quota.
     chat_turns_per_minute: int = 15
+    # Files that need processing; a file that is already known costs nothing.
+    uploads_per_hour: int = 20
+    max_files_per_chat: int = 10
+    # All files of all visitors. Keeps a free database from filling up.
+    max_stored_mb: int = 300
 
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None

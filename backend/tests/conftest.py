@@ -72,7 +72,7 @@ def db(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     postgres.get_sync_engine.cache_clear()
     yield
     with postgres.get_sync_engine().begin() as connection:
-        connection.execute(text("TRUNCATE documents, conversations, ads CASCADE"))
+        connection.execute(text("TRUNCATE documents, conversations, ads, usage_events CASCADE"))
     postgres.get_sync_engine().dispose()
     postgres.get_engine.cache_clear()
     postgres.get_sync_engine.cache_clear()

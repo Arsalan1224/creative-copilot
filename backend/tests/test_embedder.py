@@ -102,3 +102,10 @@ def test_a_missing_key_is_named(monkeypatch):
     monkeypatch.setattr(embedder, "get_embeddings", no_key)
     with pytest.raises(IngestionError, match="GEMINI_API_KEY"):
         embedder.embed_texts(["a"], time.monotonic() + 10)
+
+
+def test_progress_is_reported_per_batch(monkeypatch):
+    monkeypatch.setattr(embedder, "get_embeddings", FakeEmbeddings)
+    seen: list[int] = []
+    embedder.embed_texts(["text"] * 45, time.monotonic() + 10, seen.append)
+    assert seen == [0, 20, 40]

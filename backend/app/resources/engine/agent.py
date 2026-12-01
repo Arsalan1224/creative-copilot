@@ -2,12 +2,15 @@
 
 import logging
 from collections.abc import Sequence
+from uuid import UUID
 
 from langchain.agents import create_agent
 from langchain.agents.middleware import ToolErrorMiddleware, wrap_model_call
 from langchain_core.messages import AIMessage, AnyMessage, ToolMessage
 from langgraph.checkpoint.base import BaseCheckpointSaver
+from langgraph.checkpoint.postgres.aio import AsyncPostgresSaver
 from langgraph.graph.state import CompiledStateGraph
+from psycopg_pool import AsyncConnectionPool
 
 from app.resources.engine.prompt import system_prompt
 from app.resources.engine.tools import ToolContext, build_tools
@@ -23,9 +26,14 @@ def build_agent(context: ToolContext, checkpointer: BaseCheckpointSaver) -> Comp
         get_chat_model(thinking=True),
         build_tools(context),
         system_prompt=system_prompt(today()),
-        middleware=[_repair_history, ToolErrorMiddleware(_tool_failure)],
+        middleware=[_clean_history(context), ToolErrorMiddleware(_tool_failure)],
         checkpointer=checkpointer,
     )
+
+
+async def forget(pool: AsyncConnectionPool, conversation_id: UUID) -> None:
+    """Deletes what the agent remembers of a chat."""
+    await AsyncPostgresSaver(pool).adelete_thread(str(conversation_id))
 
 
 def repair(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
@@ -49,9 +57,13 @@ def repair(messages: Sequence[AnyMessage]) -> list[AnyMessage]:
     return repaired
 
 
-@wrap_model_call
-async def _repair_history(request, handler):
-    return await handler(request.override(messages=repair(request.messages)))
+def _clean_history(context: ToolContext):
+    @wrap_model_call
+    async def clean_history(request, handler):
+        messages = [context.without_removed_files(m) for m in repair(request.messages)]
+        return await handler(request.override(messages=messages))
+
+    return clean_history
 
 
 def _tool_failure(error: Exception, request) -> str | None:

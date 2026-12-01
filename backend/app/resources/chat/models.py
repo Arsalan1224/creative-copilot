@@ -47,7 +47,6 @@ class ChatTurn(Base):
             "status IN ('running', 'done', 'error', 'interrupted')", name="chat_turns_status"
         ),
         Index("chat_turns_conversation", "conversation_id", "created_at"),
-        Index("chat_turns_created_at", "created_at"),
     )
 
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
@@ -66,5 +65,6 @@ class ChatTurn(Base):
     input_tokens: Mapped[int | None]
     output_tokens: Mapped[int | None]
     cost: Mapped[Decimal | None] = mapped_column(Numeric(12, 6))
+    thinking_ms: Mapped[int | None]  # until the answer started
     latency_ms: Mapped[int | None]
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())

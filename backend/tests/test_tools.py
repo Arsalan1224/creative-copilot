@@ -53,7 +53,7 @@ async def test_those_ads_means_the_last_ranked_list(context):
     assert ranked.artifact["summary"] == "3 ads"
 
     restarted = ToolContext(context.conversation_id)
-    restarted.load([ranked])
+    await restarted.load([ranked])
     details = await call(restarted, "get_ads")
     assert [i for i in ranked.artifact["ranked_ids"] if i not in details.content] == []
     assert details.artifact["summary"] == "3 ads"

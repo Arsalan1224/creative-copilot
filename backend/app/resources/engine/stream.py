@@ -32,6 +32,7 @@ class TurnStream:
 
     def __init__(self, sources: Sources) -> None:
         self._sources = sources
+        self._began = time.monotonic()
         self._started: dict[str, float] = {}
         self.timeline: list[dict[str, Any]] = []
         self.answer = ""
@@ -43,6 +44,9 @@ class TurnStream:
     @property
     def citations(self) -> list[dict[str, Any]]:
         return self._filter.citations
+
+    def elapsed_ms(self) -> int:
+        return round((time.monotonic() - self._began) * 1000)
 
     def on_message(self, message: AnyMessage) -> Iterator[Event]:
         """A piece of the model's reply."""
@@ -100,11 +104,17 @@ class TurnStream:
 
     def _tool_end(self, message: ToolMessage) -> Event:
         failed = message.status == "error"
-        summary = (message.artifact or {}).get("summary") or ("Failed" if failed else "Done")
-        result = {"status": "failed" if failed else "done", "summary": summary}
+        artifact = message.artifact or {}
+        summary = artifact.get("summary") or ("Failed" if failed else "Done")
+        result = {
+            "status": "failed" if failed else "done",
+            "summary": summary,
+            "files": artifact.get("files", []),
+        }
         for step in self.timeline:
             if step.get("id") == message.tool_call_id:
-                step.update(result)
+                # The ads behind the answer are saved with it, so the reader can check the numbers.
+                step.update(result, data=artifact.get("data"))
         started = self._started.get(message.tool_call_id, time.monotonic())
         duration = round((time.monotonic() - started) * 1000)
         data = {"id": message.tool_call_id, "name": message.name, **result}
@@ -119,6 +129,7 @@ class TurnStream:
 
     def _start_reply(self) -> None:
         self._held, self._streaming, self.answer = "", False, ""
+        self.thinking_ms: int | None = None
         self._filter = CitationFilter(self._sources)
 
     def _release(self) -> Iterator[Event]:
@@ -127,5 +138,7 @@ class TurnStream:
 
     def _token(self, text: str) -> Iterator[Event]:
         if text:
+            if not self.answer:
+                self.thinking_ms = self.elapsed_ms()
             self.answer += text
             yield Event("token", {"text": text})

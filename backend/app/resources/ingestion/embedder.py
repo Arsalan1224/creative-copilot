@@ -1,7 +1,7 @@
 """Embeds chunks in batches, waiting when the provider asks us to slow down."""
 
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from app.config import get_settings
 from app.resources.ingestion.errors import (
@@ -24,7 +24,9 @@ _PERMANENT = {
 }
 
 
-def embed_texts(texts: Sequence[str], deadline: float) -> list[list[float]]:
+def embed_texts(
+    texts: Sequence[str], deadline: float, on_progress: Callable[[int], None] = lambda _: None
+) -> list[list[float]]:
     """`deadline` is a time.monotonic() value after which it gives up."""
     try:
         embeddings = get_embeddings()
@@ -33,6 +35,7 @@ def embed_texts(texts: Sequence[str], deadline: float) -> list[list[float]]:
 
     vectors: list[list[float]] = []
     for start in range(0, len(texts), BATCH_SIZE):
+        on_progress(len(vectors))
         batch = list(texts[start : start + BATCH_SIZE])
         result = _embed_batch(embeddings, batch, deadline)
         _check(result, len(batch))

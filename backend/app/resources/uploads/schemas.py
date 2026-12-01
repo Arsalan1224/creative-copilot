@@ -13,7 +13,7 @@ class DocumentOut(BaseModel):
     media_type: str
     size_bytes: int
     status: Literal["queued", "processing", "ready", "failed"]
-    # What is happening while processing: reading, embedding or saving.
+    # What is happening while processing: reading, embedding 20/64, or saving.
     stage: str | None
     error: str | None
     warning: str | None

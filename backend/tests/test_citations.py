@@ -46,6 +46,12 @@ def run(sources: Sources, text: str, size: int) -> tuple[str, list]:
             "A [S1][S2].",
             {"S1": ["Write hooks"], "S2": ["short"]},
         ),
+        # numbered in reading order, one number per quote
+        (
+            "A [S2: short] b [S1: Write hooks] c [S2: short] d [S2: Keep].",
+            "A [S1] b [S2] c [S1] d [S3].",
+            {"S1": ["short"], "S2": ["Write hooks"], "S3": ["Keep"]},
+        ),
         # made up: an id, and a quote
         ("A [S9: Write hooks] b.", "A  b.", {}),
         ("A [S1: Discounts are fine] b.", "A [S1] b.", {"S1": []}),
@@ -81,9 +87,12 @@ def test_a_bracket_that_never_closes_is_let_go(sources):
         ("write  hooks", "Write hooks"),
         ('Avoid "Buy now" and "Hurry".', 'Avoid "Buy now" and “Hurry”.'),
         ('"Write hooks"', "Write hooks"),
+        # the full stop on the other side of the quote mark
+        ('Avoid "Buy now" and "Hurry."', 'Avoid "Buy now" and “Hurry”.'),
         ("something else", None),
         ("", None),
         ('""', None),
+        (".", None),
     ],
 )
 def test_a_quote_must_appear_in_the_passage(quote, found):

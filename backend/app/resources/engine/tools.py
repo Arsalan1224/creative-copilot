@@ -36,13 +36,27 @@ class ToolContext:
     conversation_id: UUID
     sources: Sources = field(default_factory=Sources)
     last_ad_ids: list[str] = field(default_factory=list)
+    document_ids: set[str] = field(default_factory=set)
 
-    def load(self, messages: Iterable[AnyMessage]) -> None:
+    async def load(self, messages: Iterable[AnyMessage]) -> None:
         messages = list(messages)
-        self.sources.load(messages)
+        async with _session() as session:
+            documents = await uploads.list_documents(session, self.conversation_id)
+        self.document_ids = {str(document.id) for document in documents}
+        self.sources.load(messages, self.document_ids)
         for message in messages:
             if isinstance(message, ToolMessage) and message.artifact:
                 self.last_ad_ids = message.artifact.get("ranked_ids") or self.last_ad_ids
+
+    def without_removed_files(self, message: AnyMessage) -> AnyMessage:
+        """A tool result, as the model may see it now."""
+        artifact = getattr(message, "artifact", None) or {}
+        sources = artifact.get("sources", [])
+        kept = [s for s in sources if s["document_id"] in self.document_ids]
+        if len(kept) == len(sources):
+            return message
+        text = "\n".join(map(_source_block, kept)) or "This file was removed from the chat."
+        return message.model_copy(update={"content": text})
 
 
 class GetAdsInput(BaseModel):
@@ -76,6 +90,7 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
         return result.model_dump_json() + note, {
             "summary": _count(len(result.ads), "ad"),
             "ranked_ids": context.last_ad_ids,
+            "data": result.model_dump(mode="json"),
         }
 
     async def get_ads(ad_ids: list[str]) -> Output:
@@ -87,7 +102,10 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             }
         async with _session() as session:
             result = await ads.get_ads(session, ids)
-        return result.model_dump_json(), {"summary": _count(len(result.ads), "ad")}
+        artifact: dict[str, Any] = {"summary": _count(len(result.ads), "ad")}
+        if result.ads:
+            artifact["data"] = result.model_dump(mode="json")
+        return result.model_dump_json(), artifact
 
     async def aggregate_metrics(**args: Any) -> Output:
         """Totals and overall metrics of all matching ads, or per group."""
@@ -95,7 +113,10 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
             result = await ads.aggregate_metrics(session, AggregateQuery(**args))
             if not result.groups:
                 return await _no_ads(session)
-        return result.model_dump_json(), {"summary": _count(len(result.groups), "group")}
+        return result.model_dump_json(), {
+            "summary": _count(len(result.groups), "group"),
+            "data": result.model_dump(mode="json"),
+        }
 
     async def list_documents() -> Output:
         """The files uploaded in this chat, with their status and section names."""
@@ -152,15 +173,19 @@ def build_tools(context: ToolContext) -> list[BaseTool]:
                 return f"No file can be searched yet.{notes}", {"summary": "No file is ready"}
             result = await retrieval.search_documents(session, context.conversation_id, query)
         if not result.passages:
-            return f"Nothing relevant was found.{notes}", {"summary": "Nothing relevant"}
+            return f"Nothing relevant was found.{notes}", {
+                "summary": "Nothing relevant",
+                "files": [d.filename for d in documents if d.status == "ready"],
+            }
         return _found(result.passages, notes)
 
     def _found(passages: list[Passage], notes: str = "") -> Output:
         sources = [context.sources.add(passage) for passage in passages]
-        files = ", ".join(dict.fromkeys(source["filename"] for source in sources))
+        files = list(dict.fromkeys(source["filename"] for source in sources))
         return "\n".join(map(_source_block, sources)) + notes, {
-            "summary": f"{_count(len(sources), 'passage')} from {files}",
+            "summary": f"{_count(len(sources), 'passage')} from {', '.join(files)}",
             "sources": sources,
+            "files": files,
         }
 
     return [

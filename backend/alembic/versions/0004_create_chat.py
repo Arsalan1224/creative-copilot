@@ -1,4 +1,4 @@
-"""Create conversations, their documents and their turns."""
+"""Create conversations, their documents and their turns, and what the limits count."""
 
 import sqlalchemy as sa
 from alembic import op
@@ -50,6 +50,7 @@ def upgrade() -> None:
         sa.Column("input_tokens", sa.Integer(), nullable=True),
         sa.Column("output_tokens", sa.Integer(), nullable=True),
         sa.Column("cost", sa.Numeric(12, 6), nullable=True),
+        sa.Column("thinking_ms", sa.Integer(), nullable=True),
         sa.Column("latency_ms", sa.Integer(), nullable=True),
         _now("created_at"),
         sa.CheckConstraint(
@@ -57,10 +58,17 @@ def upgrade() -> None:
         ),
     )
     op.create_index("chat_turns_conversation", "chat_turns", ["conversation_id", "created_at"])
-    op.create_index("chat_turns_created_at", "chat_turns", ["created_at"])
+    op.create_table(
+        "usage_events",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("kind", sa.String(), nullable=False),
+        _now("created_at"),
+    )
+    op.create_index("usage_events_kind", "usage_events", ["kind", "created_at"])
 
 
 def downgrade() -> None:
+    op.drop_table("usage_events")
     op.drop_table("chat_turns")
     op.drop_table("conversation_documents")
     op.drop_table("conversations")

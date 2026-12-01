@@ -51,8 +51,11 @@ def _process(document: jobs.ClaimedDocument) -> None:
         raise IngestionError(
             "This document is too long to process. Split it into smaller files and upload those."
         )
-    jobs.set_stage(document.id, "embedding")
-    vectors = embed_texts([chunk.text_to_embed for chunk in chunks], deadline)
+    vectors = embed_texts(
+        [chunk.text_to_embed for chunk in chunks],
+        deadline,
+        lambda done: jobs.set_stage(document.id, f"embedding {done}/{len(chunks)}"),
+    )
     jobs.set_stage(document.id, "saving")
     jobs.finish(
         document.id,

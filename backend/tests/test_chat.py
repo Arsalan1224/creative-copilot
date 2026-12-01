@@ -11,7 +11,7 @@ import pytest_asyncio
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatGenerationChunk
-from sqlalchemy import update
+from sqlalchemy import func, select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import Settings
@@ -20,6 +20,7 @@ from app.resources.chat import services, turns, views
 from app.resources.chat.models import ChatTurn
 from app.resources.engine import agent
 from app.resources.retrieval import services as retrieval
+from app.resources.uploads.models import Document
 from app.utils.db.postgres import get_engine
 from app.utils.db.psycopg_pool import create_pool
 from app.utils.llm import MissingSettingError
@@ -140,18 +141,25 @@ async def test_a_turn_shows_thinking_then_tools_then_the_answer(client, chat, mo
     ]
     events = await ask(client, chat, "Check the hooks")
     names = [name for name, _ in events]
-    assert names[:3] == ["thinking", "tool_start", "tool_start"]
-    assert names[3:5] == ["tool_end", "tool_end"]
-    assert set(names[5:-1]) == {"token"}
+    assert names[:4] == ["start", "thinking", "tool_start", "tool_start"]
+    assert names[4:6] == ["tool_end", "tool_end"]
+    assert set(names[6:-1]) == {"token"}
     assert names[-1] == "done"
 
     done = events[-1][1]
+    assert events[0][1]["id"] == done["id"]
+    assert 0 <= done["thinking_ms"] <= done["latency_ms"]
     assert done["answer"] == "".join(d["text"] for n, d in events if n == "token")
     assert done["answer"].strip() == "Use sentence case [S1] and ."
     assert done["citations"][0]["quotes"] == ["hooks in sentence case"]
     assert (done["input_tokens"], done["output_tokens"]) == (20, 4)
     assert [t["type"] for t in done["timeline"]] == ["thinking", "tool", "tool"]
-    assert {t["summary"] for t in done["timeline"][1:]} == {"5 ads", "1 passage from guide.pdf"}
+    ranked, searched = sorted(done["timeline"][1:], key=lambda step: step["name"])
+    assert (ranked["summary"], searched["summary"]) == ("5 ads", "1 passage from guide.pdf")
+    # the numbers behind the answer are kept with it
+    assert len(ranked["data"]["ads"]) == 5
+    assert searched["data"] is None
+    assert (ranked["files"], searched["files"]) == ([], ["guide.pdf"])
     assert await history(client, chat) == [done]
 
     chunk = done["citations"][0]["chunk_id"]
@@ -287,6 +295,18 @@ async def test_one_turn_at_a_time_per_chat(client, chat, model):
     assert (await ask(client, chat))[-1][0] == "done"
 
 
+async def test_reading_a_chat_never_blocks_a_question(client, model):
+    for _ in range(5):
+        chat = (await client.post("/conversations")).json()["id"]
+        model.replies = [say("Hi.")]
+        url = f"/conversations/{chat}"
+        *_reads, asked = await asyncio.gather(
+            *(client.get(url) for _ in range(10)),
+            client.post(f"{url}/messages", json={"text": "Hi"}),
+        )
+        assert (asked.status_code, asked.json()["status"]) == (200, "done")
+
+
 async def test_a_turn_of_a_dead_server_is_shown_as_interrupted(client, chat, model):
     model.replies = [say("Hi.")]
     await ask(client, chat)
@@ -381,3 +401,134 @@ async def test_the_list_shows_only_the_visitors_own_chats(client, model):
     assert len(listed["title"]) == 60
     assert (await client.get("/conversations", headers=someone)).json() == []
     assert (await client.get("/conversations")).status_code == 422
+
+
+@pytest.fixture
+def mine() -> dict[str, str]:
+    return {"X-Visitor-Id": str(uuid4())}
+
+
+async def test_renaming_a_chat(client, mine):
+    chat = (await client.post("/conversations", headers=mine)).json()["id"]
+    url = f"/conversations/{chat}"
+    renamed = await client.patch(url, json={"title": "  My \n chat\x00 "}, headers=mine)
+    assert renamed.json()["title"] == "My chat"
+    assert (await client.get("/conversations", headers=mine)).json()[0]["title"] == "My chat"
+    empty = await client.patch(url, json={"title": "  "}, headers=mine)
+    assert (empty.status_code, empty.json()["error"]["code"]) == (422, "empty_title")
+
+
+async def test_only_the_own_browser_can_change_a_chat(client, mine):
+    chat = (await client.post("/conversations", headers=mine)).json()["id"]
+    url = f"/conversations/{chat}"
+    for headers in ({}, {"X-Visitor-Id": str(uuid4())}):
+        assert (await client.patch(url, json={"title": "x"}, headers=headers)).status_code == 403
+        assert (await client.delete(url, headers=headers)).status_code == 403
+    assert (await client.get(url)).status_code == 200
+
+
+async def test_deleting_a_chat_deletes_its_turns_memory_and_unused_files(
+    client, model, mine, monkeypatch
+):
+    monkeypatch.setattr("app.resources.uploads.services.enqueue_document", lambda _: None)
+    chats = [(await client.post("/conversations", headers=mine)).json()["id"] for _ in range(2)]
+    for chat, names in zip(chats, (("own.txt", "shared.txt"), ("shared.txt",)), strict=True):
+        for name in names:
+            file = {"file": (name, name.encode())}
+            assert (await client.post(f"/conversations/{chat}/uploads", files=file)).is_success
+    model.replies = [say("Hi.")]
+    await ask(client, chats[0])
+
+    url = f"/conversations/{chats[0]}"
+    assert (await client.delete(url, headers=mine)).status_code == 204
+    assert (await client.get(url)).status_code == 404
+    assert (await client.delete(url, headers=mine)).status_code == 404
+    async with AsyncSession(get_engine()) as session:
+        assert list(await session.scalars(select(Document.filename))) == ["shared.txt"]
+        assert await session.scalar(select(func.count()).select_from(ChatTurn)) == 0
+        saved = text("SELECT count(*) FROM checkpoints WHERE thread_id = :id")
+        assert await session.scalar(saved, {"id": chats[0]}) == 0
+    assert len((await client.get(f"/conversations/{chats[1]}/uploads")).json()) == 1
+
+
+async def test_a_chat_cant_be_deleted_while_it_answers(client, chat, model):
+    release = asyncio.Event()
+
+    async def wait():
+        await release.wait()
+        return say("Hi.")
+
+    model.replies = [wait]
+    turn = await start(client, chat)
+    assert (await client.delete(f"/conversations/{chat}")).status_code == 409
+    release.set()
+    await turn.wait()
+    assert (await client.delete(f"/conversations/{chat}")).status_code == 204
+
+
+async def test_a_file_uploaded_while_its_last_chat_is_deleted(client, monkeypatch):
+    """Whichever comes first, the second chat ends up with the file."""
+    monkeypatch.setattr("app.resources.uploads.services.enqueue_document", lambda _: None)
+    file = {"file": ("a.txt", b"hello")}
+    for _ in range(8):
+        old, new = [(await client.post("/conversations")).json()["id"] for _ in range(2)]
+        await client.post(f"/conversations/{old}/uploads", files=file)
+        deleted, uploaded = await asyncio.gather(
+            client.delete(f"/conversations/{old}"),
+            client.post(f"/conversations/{new}/uploads", files=file),
+        )
+        assert (deleted.status_code, uploaded.is_success) == (204, True)
+        assert len((await client.get(f"/conversations/{new}/uploads")).json()) == 1
+        await client.delete(f"/conversations/{new}")
+
+
+async def test_deleting_a_chat_does_not_give_questions_back(client, model, monkeypatch):
+    monkeypatch.setattr(services, "get_settings", lambda: Settings(chat_turns_per_minute=1))
+    model.replies = [say("Hi.")]
+    first, second = [(await client.post("/conversations")).json()["id"] for _ in range(2)]
+    await ask(client, first)
+    assert (await client.delete(f"/conversations/{first}")).status_code == 204
+    response = await client.post(f"/conversations/{second}/messages", json={"text": "Hi"})
+    assert response.status_code == 429
+
+
+async def test_a_removed_file_is_gone_for_the_agent_too(client, chat, model):
+    await add_guide(chat, "guide.pdf", "Write hooks about marmalade")
+    await add_guide(chat, "other.pdf", "Use hooks with a situation")
+    model.replies = [say("", SEARCH), say("Yes [S1] [S2].")]
+    done = (await ask(client, chat))[-1][1]
+    guide = next(c for c in done["citations"] if c["filename"] == "guide.pdf")
+    url = f"/conversations/{chat}/uploads/{guide['document_id']}"
+    assert (await client.delete(url)).status_code == 204
+    assert (await client.delete(url)).status_code == 404
+    files = (await client.get(f"/conversations/{chat}/uploads")).json()
+    assert [f["filename"] for f in files] == ["other.pdf"]
+
+    model.replies = [say("", SEARCH | {"id": "s2"}), say("Again [S1] [S2] [S3].")]
+    done = (await ask(client, chat, "And now?"))[-1][1]
+    assert {c["filename"] for c in done["citations"]} == {"other.pdf"}
+    shown = " ".join(message.text for message in model.seen[-1])
+    assert "marmalade" not in shown
+    assert "with a situation" in shown
+
+
+async def test_a_file_is_removed_only_by_its_own_browser_and_not_while_answering(
+    client, model, mine
+):
+    chat = (await client.post("/conversations", headers=mine)).json()["id"]
+    await add_guide(chat)
+    document = (await client.get(f"/conversations/{chat}/uploads")).json()[0]["id"]
+    url = f"/conversations/{chat}/uploads/{document}"
+    assert (await client.delete(url)).status_code == 403
+    release = asyncio.Event()
+
+    async def wait():
+        await release.wait()
+        return say("Hi.")
+
+    model.replies = [wait]
+    turn = await start(client, chat)
+    assert (await client.delete(url, headers=mine)).status_code == 409
+    release.set()
+    await turn.wait()
+    assert (await client.delete(url, headers=mine)).status_code == 204

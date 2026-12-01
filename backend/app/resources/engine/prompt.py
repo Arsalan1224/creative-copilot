@@ -12,7 +12,8 @@ Working
   read_document, so no rule is missed. For a specific question, use search_documents.
 
 Numbers
-- Every number comes from a tool result. Never calculate, estimate or remember one.
+- Every number comes from a tool result of this turn. Look it up again even if an earlier answer
+  has it, so that each answer has its own sources. Never calculate, estimate or remember one.
 - Ad results are lifetime totals per ad. Dates filter on the launch date: for "last month" say
   that these are the ads launched in that month, and name the month.
 - If a ranking question names no period, use all dates and say so in the answer.

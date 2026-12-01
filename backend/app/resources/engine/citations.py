@@ -1,7 +1,8 @@
 """Sources the agent may cite, and the checks on what it cites.
 
-The model writes [S1: words it used]. The user sees [S1]. Ids the model made up are dropped,
-and a quote is kept only if it really appears in the passage.
+The model writes [S4: words it used]. The user sees [S1], [S2], … in reading order: one number
+for each quote, so every claim leads to its own words. Ids the model made up are dropped, and
+a quote is kept only if it really appears in the passage.
 """
 
 import re
@@ -29,20 +30,24 @@ class Sources:
 
     def __init__(self) -> None:
         self._sources: dict[str, Source] = {}
+        self._count = 0  # a removed source's number is not used again
 
-    def load(self, messages: Iterable[AnyMessage]) -> None:
-        """Earlier turns' sources stay citable: they are kept with the tool results."""
+    def load(self, messages: Iterable[AnyMessage], document_ids: set[str]) -> None:
+        """Earlier turns' sources stay citable, unless their file was removed."""
         for message in messages:
             if isinstance(message, ToolMessage) and message.artifact:
                 for source in message.artifact.get("sources", []):
-                    self._sources[source["id"]] = source
+                    self._count = max(self._count, int(source["id"][1:]))
+                    if source["document_id"] in document_ids:
+                        self._sources[source["id"]] = source
 
     def add(self, passage: Passage) -> Source:
         data = passage.model_dump(mode="json")
         for source in self._sources.values():
             if source["chunk_id"] == data["chunk_id"]:
                 return source
-        source = {"id": f"S{len(self._sources) + 1}", **data}
+        self._count += 1
+        source = {"id": f"S{self._count}", **data}
         self._sources[source["id"]] = source
         return source
 
@@ -56,7 +61,7 @@ class CitationFilter:
     def __init__(self, sources: Sources) -> None:
         self._sources = sources
         self._pending = ""
-        self._cited: dict[str, dict[str, Any]] = {}
+        self._cited: dict[tuple[str, str | None], dict[str, Any]] = {}
 
     @property
     def citations(self) -> list[dict[str, Any]]:
@@ -92,25 +97,32 @@ class CitationFilter:
             source = self._sources.get(f"S{number}")
             if source is None:
                 continue
-            citation = self._cited.setdefault(source["id"], _citation(source))
             exact = find_quote(quote, source["text"])
-            if exact and exact not in citation["quotes"]:
-                citation["quotes"].append(exact)
-            kept.append(f"[{source['id']}]")
+            number_in_answer = f"S{len(self._cited) + 1}"
+            citation = self._cited.setdefault(
+                (source["id"], exact), _citation(number_in_answer, source, exact)
+            )
+            kept.append(f"[{citation['id']}]")
         return "".join(dict.fromkeys(kept))
 
 
 def find_quote(quote: str, text: str) -> str | None:
-    """The quote as it stands in the text, ignoring spaces, line breaks and quote style."""
-    letters = re.sub(r"\s+", "", quote.translate(_QUOTE_MARKS).strip(" \"'"))
-    if not letters:
+    """The quote as it stands in the text, ignoring spaces, quote style and how it ends."""
+    letters = re.sub(r"\s+", "", quote.translate(_QUOTE_MARKS)).lstrip("\"'")
+    core = letters.rstrip("\"'.")
+    if not core:
         return None
-    pattern = r"\s*".join(re.escape(letter) for letter in letters)
+    pattern = r"\s*".join(re.escape(letter) for letter in core)
+    if core != letters:
+        pattern += r"[\"'.]*"
     match = re.search(pattern, text.translate(_QUOTE_MARKS), re.IGNORECASE)
     return text[match.start() : match.end()] if match else None
 
 
-def _citation(source: Source) -> dict[str, Any]:
-    keys = ("id", "chunk_id", "document_id", "filename", "location", "section")
-    snippet = source["text"][:SNIPPET_CHARS]
-    return {key: source[key] for key in keys} | {"snippet": snippet, "quotes": []}
+def _citation(number: str, source: Source, quote: str | None) -> dict[str, Any]:
+    keys = ("chunk_id", "document_id", "filename", "location", "section")
+    return {key: source[key] for key in keys} | {
+        "id": number,
+        "snippet": source["text"][:SNIPPET_CHARS],
+        "quotes": [quote] if quote else [],
+    }
