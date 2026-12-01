@@ -1,5 +1,6 @@
 """All settings, read from environment variables (see .env.example)."""
 
+from datetime import date
 from functools import lru_cache
 from typing import Literal
 
@@ -12,6 +13,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_ignore_empty=True, extra="ignore")
 
     app_env: str = "local"
+    # "Today" for periods such as last month. APP_TODAY fixes the date, for tests and demos.
+    app_timezone: str = "Asia/Karachi"
+    app_today: date | None = None
     cors_origins: str = "http://localhost:3000"
 
     database_url: str = "postgresql://copilot:copilot@db:5432/copilot"

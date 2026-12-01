@@ -247,6 +247,7 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "redis" },
     { name = "sqlalchemy", extra = ["asyncio"] },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 
@@ -271,6 +272,7 @@ requires-dist = [
     { name = "pydantic-settings" },
     { name = "redis" },
     { name = "sqlalchemy", extras = ["asyncio"] },
+    { name = "tzdata" },
     { name = "uvicorn" },
 ]
 

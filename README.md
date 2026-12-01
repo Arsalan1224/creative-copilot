@@ -16,6 +16,6 @@ Requires Docker Desktop (with WSL2 on Windows). Nothing else is installed on you
 
 | What | Command |
 | --- | --- |
-| Tests | `docker compose run --rm --no-deps api pytest -p no:cacheprovider` |
+| Tests | `docker compose run --rm api pytest -p no:cacheprovider` |
 | Lint | `docker compose run --rm --no-deps api ruff check --no-cache .` |
 | API keys work | `docker compose run --rm api python -m scripts.smoke_test` |

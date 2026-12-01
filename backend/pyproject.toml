@@ -15,6 +15,7 @@ dependencies = [
     "pydantic-settings",
     "redis",
     "sqlalchemy[asyncio]",
+    "tzdata",
     "uvicorn",
 ]
 

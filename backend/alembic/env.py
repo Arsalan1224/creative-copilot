@@ -4,10 +4,11 @@ from logging.config import fileConfig
 from alembic import context
 from sqlalchemy import Connection
 
+from app.resources.ads import models as ads_models  # noqa: F401
 from app.utils.db.base_model import Base
 from app.utils.db.postgres import get_engine
 
-# Import every models module here so autogenerate can see its tables.
+# Every models module is imported above so autogenerate can see its tables.
 
 fileConfig(context.config.config_file_name, disable_existing_loggers=False)
 

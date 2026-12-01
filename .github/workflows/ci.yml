@@ -12,12 +12,28 @@ permissions:
 jobs:
   backend:
     runs-on: ubuntu-latest
+    services:
+      db:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports:
+          - "5432:5432"
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U copilot"
+          --health-interval 3s
+          --health-retries 20
     steps:
       - uses: actions/checkout@v4
       - run: docker build -t backend ./backend
       - run: docker run --rm backend ruff check --no-cache .
       - run: docker run --rm backend ruff format --check --no-cache .
-      - run: docker run --rm backend pytest -p no:cacheprovider
+      - run: >-
+          docker run --rm --network host -e REQUIRE_DB=1
+          -e DATABASE_URL=postgresql://copilot:copilot@localhost:5432/copilot
+          backend pytest -p no:cacheprovider
 
   frontend:
     runs-on: ubuntu-latest
