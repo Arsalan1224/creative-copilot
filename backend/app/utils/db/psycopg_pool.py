@@ -14,6 +14,7 @@ def create_pool() -> AsyncConnectionPool:
         min_size=1,
         max_size=5,
         open=False,
+        timeout=10,
         check=AsyncConnectionPool.check_connection,
         kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
     )

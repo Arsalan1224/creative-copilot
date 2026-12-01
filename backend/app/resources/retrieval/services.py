@@ -1,17 +1,19 @@
 """Finds passages by meaning and by keyword, and drops those that are not about the question."""
 
-from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
+from app.resources.chat.models import ConversationDocument
 from app.resources.ingestion.extractor import PDF
-from app.resources.retrieval.schemas import Passage, SearchResult
+from app.resources.ingestion.models import Chunk
+from app.resources.retrieval.schemas import Passage, SearchResult, SourceContext
+from app.resources.uploads.models import Document
 from app.utils.errors import AppError
 from app.utils.llm import MissingSettingError, get_embeddings
-from app.utils.llm_errors import LLMProblem, classify
+from app.utils.llm_errors import MESSAGES, classify
 
 CANDIDATES = 20
 # Reciprocal Rank Fusion: each list adds 1 / (RRF_K + rank). It needs only the order, so the
@@ -22,12 +24,12 @@ RRF_K = 60
 _SEARCH = text(
     """
     WITH eligible AS (
-        SELECT c.*, d.filename, d.media_type,
+        SELECT c.*, cd.filename, d.media_type,
                1 - (c.embedding <=> CAST(:vector AS vector)) AS similarity
-        FROM chunks c JOIN documents d ON d.id = c.document_id
-        WHERE d.status = 'ready'
-          AND (CAST(:document_ids AS uuid[]) IS NULL
-               OR d.id = ANY(CAST(:document_ids AS uuid[])))
+        FROM conversation_documents cd
+        JOIN documents d ON d.id = cd.document_id
+        JOIN chunks c ON c.document_id = d.id
+        WHERE cd.conversation_id = :conversation_id AND d.status = 'ready'
     ),
     words AS (
         SELECT CAST(replace(CAST(plainto_tsquery('english', :query) AS text), '&', '|')
@@ -56,20 +58,16 @@ _SEARCH = text(
 
 
 async def search_documents(
-    session: AsyncSession,
-    query: str,
-    *,
-    limit: int = 6,
-    document_ids: Sequence[UUID] | None = None,
+    session: AsyncSession, conversation_id: UUID, query: str, *, limit: int = 6
 ) -> SearchResult:
-    """Best passages first. `document_ids` limits the search; None means all documents."""
+    """The best passages from the chat's own files, best first."""
     vector = await _embed(query)
     rows = await session.execute(
         _SEARCH,
         {
             "vector": str(vector),
             "query": query,
-            "document_ids": None if document_ids is None else [str(i) for i in document_ids],
+            "conversation_id": conversation_id,
             "candidates": CANDIDATES,
             "rrf_k": RRF_K,
         },
@@ -105,11 +103,91 @@ async def _embed(query: str) -> list[float]:
     except MissingSettingError as error:
         raise AppError(503, "not_configured", f"Document search is off. {error}.") from error
     except Exception as error:
-        message = {
-            LLMProblem.DAILY_QUOTA: "The free daily limit of the AI service is used up. "
-            "Try again tomorrow.",
-            LLMProblem.REJECTED: "The AI service refused the request. Check the API key and "
-            "model settings.",
-            LLMProblem.BUSY: "The AI service is busy. Please try again in a moment.",
-        }[classify(error)]
+        message = MESSAGES[classify(error)]
         raise AppError(503, "embedding_unavailable", message) from error
+
+
+async def read_document(
+    session: AsyncSession, conversation_id: UUID, document_id: UUID
+) -> list[Passage]:
+    """All passages of one of the chat's files, in order."""
+    rows = await session.execute(
+        select(Chunk, Document.media_type, ConversationDocument.filename)
+        .join(Document, Document.id == Chunk.document_id)
+        .join(ConversationDocument, ConversationDocument.document_id == Document.id)
+        .where(
+            Document.id == document_id,
+            Document.status == "ready",
+            ConversationDocument.conversation_id == conversation_id,
+        )
+        .order_by(Chunk.position)
+    )
+    return [
+        Passage(
+            chunk_id=chunk.id,
+            document_id=document_id,
+            filename=filename,
+            location=format_location(media_type, chunk.location_start, chunk.location_end),
+            section=chunk.section,
+            similarity=None,
+            text=chunk.text,
+        )
+        for chunk, media_type, filename in rows
+    ]
+
+
+async def list_sections(session: AsyncSession, conversation_id: UUID) -> dict[UUID, list[str]]:
+    """The section names of the chat's files, in reading order."""
+    rows = await session.execute(
+        select(Chunk.document_id, Chunk.section)
+        .join(ConversationDocument, ConversationDocument.document_id == Chunk.document_id)
+        .where(ConversationDocument.conversation_id == conversation_id, Chunk.section.is_not(None))
+        .order_by(Chunk.document_id, Chunk.position)
+    )
+    sections: dict[UUID, list[str]] = {}
+    for document_id, section in rows:
+        names = sections.setdefault(document_id, [])
+        if section not in names:
+            names.append(section)
+    return sections
+
+
+async def get_source(session: AsyncSession, conversation_id: UUID, chunk_id: UUID) -> SourceContext:
+    """A cited passage with the text around it, only from the chat's own files."""
+    rows = await session.execute(
+        select(Chunk, Document.media_type, ConversationDocument.filename)
+        .join(Document, Document.id == Chunk.document_id)
+        .join(ConversationDocument, ConversationDocument.document_id == Document.id)
+        .where(Chunk.id == chunk_id, ConversationDocument.conversation_id == conversation_id)
+    )
+    row = rows.one_or_none()
+    if row is None:
+        raise AppError(404, "source_not_found", "There is no such source.")
+    chunk, media_type, filename = row
+    around = await session.execute(
+        select(Chunk.position, Chunk.text).where(
+            Chunk.document_id == chunk.document_id,
+            Chunk.position.in_([chunk.position - 1, chunk.position + 1]),
+        )
+    )
+    texts = {position: text.split("\n") for position, text in around}
+    lines = chunk.text.split("\n")
+    before, after = texts.get(chunk.position - 1, []), texts.get(chunk.position + 1, [])
+    return SourceContext(
+        chunk_id=chunk.id,
+        document_id=chunk.document_id,
+        filename=filename,
+        media_type=media_type,
+        location=format_location(media_type, chunk.location_start, chunk.location_end),
+        location_start=chunk.location_start,
+        section=chunk.section,
+        before="\n".join(before[: len(before) - _shared(before, lines)]),
+        text=chunk.text,
+        after="\n".join(after[_shared(lines, after) :]),
+    )
+
+
+def _shared(left: list[str], right: list[str]) -> int:
+    """How many lines at the end of one chunk are repeated at the start of the next."""
+    sizes = range(min(len(left), len(right)), 0, -1)
+    return next((n for n in sizes if left[-n:] == right[:n]), 0)

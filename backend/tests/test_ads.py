@@ -8,7 +8,7 @@ from sqlalchemy import insert, text
 
 from app.resources.ads import services
 from app.resources.ads.models import Ad
-from app.resources.ads.schemas import AggregateQuery, RankQuery
+from app.resources.ads.schemas import AdOut, AggregateQuery, RankQuery
 from scripts.seed_ads import build_ads
 
 TODAY = date(2026, 12, 1)
@@ -192,3 +192,16 @@ async def test_ranking_the_seed_matches_hand_written_sql(session, monkeypatch, f
 def test_bad_arguments_are_rejected(arguments):
     with pytest.raises(ValidationError):
         RankQuery(**arguments)
+
+
+@pytest.mark.parametrize(
+    ("hook", "words", "emoji", "marks"),
+    [
+        ("STOP SCROLLING! You are washing towels WRONG 😱😱😱", 7, 3, 1),
+        ("Feel the weave — before you buy.", 6, 0, 0),
+        ("", 0, 0, 0),
+    ],
+)
+def test_hooks_are_counted_by_code(hook, words, emoji, marks):
+    counts = AdOut.model_construct(hook=hook).hook_counts
+    assert counts == {"words": words, "emoji": emoji, "exclamation_marks": marks}

@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     # tests real answers scored from 0.65, but some uncovered questions reached 0.69.
     min_similarity: float = 0.61
 
+    # All visitors together: they share one free AI quota.
+    chat_turns_per_minute: int = 15
+
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "https://cloud.langfuse.com"

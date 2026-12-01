@@ -6,14 +6,24 @@ The client gets a message it can show. The cause goes to the log, next to the sa
 import logging
 from uuid import uuid4
 
+import psycopg
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import exc as sqlalchemy_errors
 from sqlalchemy.exc import InterfaceError, OperationalError
 from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 logger = logging.getLogger(__name__)
+DATABASE_DOWN = "The database can't be reached right now. Please try again in a moment."
+DATABASE_ERRORS = (
+    OperationalError,
+    InterfaceError,
+    sqlalchemy_errors.TimeoutError,
+    psycopg.OperationalError,
+    psycopg.InterfaceError,
+)
 
 
 class AppError(Exception):
@@ -24,6 +34,10 @@ class AppError(Exception):
         self.status_code = status_code
         self.code = code
         self.message = message
+
+
+def is_database_error(error: BaseException) -> bool:
+    return isinstance(error, DATABASE_ERRORS)
 
 
 def error_response(status_code: int, code: str, message: str) -> JSONResponse:
@@ -38,8 +52,8 @@ def register_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(AppError, _app_error)
     app.add_exception_handler(HTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)
-    app.add_exception_handler(OperationalError, _database_error)
-    app.add_exception_handler(InterfaceError, _database_error)
+    for error in DATABASE_ERRORS:
+        app.add_exception_handler(error, _database_error)
 
 
 async def _app_error(_: Request, error: AppError) -> JSONResponse:
@@ -59,8 +73,7 @@ async def _validation_error(_: Request, error: RequestValidationError) -> JSONRe
 
 async def _database_error(_: Request, error: Exception) -> JSONResponse:
     logger.error("Database error", exc_info=error)
-    message = "The database can't be reached right now. Please try again in a moment."
-    return error_response(503, "database_unavailable", message)
+    return error_response(503, "database_unavailable", DATABASE_DOWN)
 
 
 class UnexpectedErrors:

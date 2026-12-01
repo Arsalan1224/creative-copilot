@@ -36,6 +36,8 @@ async def client(db, queued):
     async with httpx.AsyncClient(
         transport=transport, base_url="http://test", headers=headers
     ) as client:
+        chat = (await client.post("/conversations")).json()["id"]
+        client.base_url = f"http://test/conversations/{chat}"
         yield client
     await get_engine().dispose()
 
@@ -132,6 +134,40 @@ async def test_a_file_over_the_limit_is_refused(client, monkeypatch):
         assert response.json()["error"]["message"] == "This file is larger than 1 MB."
 
 
+async def test_a_chat_shows_only_its_own_files_under_its_own_names(client, queued):
+    first = (await send(client, "a.txt", b"hello")).json()
+    own_url = client.base_url
+    other = (await client.post("http://test/conversations")).json()["id"]
+    client.base_url = f"http://test/conversations/{other}"
+    assert (await client.get("/uploads")).json() == []
+    for path in (first["id"], f"{first['id']}/file"):
+        assert (await client.get(f"/uploads/{path}")).status_code == 404
+    assert (await send(client, "secret name.txt", b"hello")).json()["id"] == first["id"]
+    client.base_url = own_url
+    assert [d["filename"] for d in (await client.get("/uploads")).json()] == ["a.txt"]
+    assert len(queued) == 1  # only linked, not processed again
+
+
+async def test_an_upload_to_an_unknown_chat(client):
+    client.base_url = f"http://test/conversations/{uuid4()}"
+    assert (await send(client, "a.txt", b"hello")).status_code == 404
+
+
+@pytest.mark.parametrize(
+    ("name", "data", "content_type"),
+    [
+        ("page.md", b"<script>alert(1)</script>", "text/plain; charset=utf-8"),
+        ("guide.pdf", make_pdf("Hi"), "application/pdf"),
+    ],
+)
+async def test_the_original_cant_run_as_a_page(client, name, data, content_type):
+    document = (await send(client, name, data)).json()
+    response = await client.get(f"/uploads/{document['id']}/file")
+    assert (response.content, response.headers["content-type"]) == (data, content_type)
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert name in response.headers["content-disposition"]
+
+
 async def test_an_upload_of_unknown_size_is_refused(client):
     async def body():
         yield b"data"
@@ -173,7 +209,7 @@ async def test_the_status_can_be_read_when_recovery_fails(client, monkeypatch):
 async def test_errors_are_clean_and_readable_by_the_browser(
     client, monkeypatch, error, status, code
 ):
-    async def broken(_):
+    async def broken(*_):
         raise error
 
     monkeypatch.setattr(services, "list_documents", broken)

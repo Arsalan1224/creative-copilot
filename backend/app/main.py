@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from redis.asyncio import Redis
 
 from app.config import get_settings
+from app.resources.chat.views import router as chat_router
 from app.resources.health.views import router as health_router
 from app.resources.uploads.limits import UploadSizeLimit
 from app.resources.uploads.views import router as uploads_router
@@ -48,6 +49,7 @@ def create_app() -> FastAPI:
     )
     register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(chat_router)
     app.include_router(uploads_router)
     return app
 

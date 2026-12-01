@@ -1,10 +1,11 @@
 """Inputs and outputs of the ad queries. Rounding happens here, after SQL has done the maths."""
 
+import unicodedata
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, computed_field, model_validator
 
 from app.resources.ads.periods import Period
 
@@ -95,6 +96,16 @@ class AdOut(Metrics):
     hook: str
     cta: str
     launched_on: date
+
+    @computed_field
+    @property
+    def hook_counts(self) -> dict[str, int]:
+        """For rules about length and emphasis: language models count badly."""
+        return {
+            "words": sum(any(c.isalnum() for c in word) for word in self.hook.split()),
+            "emoji": sum(unicodedata.category(c) == "So" for c in self.hook),
+            "exclamation_marks": self.hook.count("!"),
+        }
 
 
 class GroupOut(Metrics):

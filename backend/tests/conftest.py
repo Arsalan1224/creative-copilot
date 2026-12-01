@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.config import Settings, get_settings
-from app.utils.db import postgres
+from app.utils.db import postgres, psycopg_pool
 
 LOCAL_HOSTS = {"db", "localhost", "127.0.0.1"}
 TEST_DB = "copilot_test"
@@ -38,9 +38,11 @@ def database_url() -> Iterator[str]:
     try:
         admin.execute(f"DROP DATABASE IF EXISTS {TEST_DB} WITH (FORCE)")
         admin.execute(f"CREATE DATABASE {TEST_DB}")
-        subprocess.run(
-            ["alembic", "upgrade", "head"], env={**os.environ, "DATABASE_URL": url}, check=True
-        )
+        for command in (
+            ["alembic", "upgrade", "head"],
+            ["python", "-m", "scripts.setup_checkpoints"],
+        ):
+            subprocess.run(command, env={**os.environ, "DATABASE_URL": url}, check=True)
         yield url
         admin.execute(f"DROP DATABASE {TEST_DB} WITH (FORCE)")
     finally:
@@ -64,12 +66,13 @@ async def session(database_url: str) -> AsyncIterator[AsyncSession]:
 @pytest.fixture
 def db(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """For code that commits by itself: points the app at the test database, emptied afterwards."""
-    monkeypatch.setattr(postgres, "get_settings", lambda: Settings(database_url=database_url))
+    for module in (postgres, psycopg_pool):
+        monkeypatch.setattr(module, "get_settings", lambda: Settings(database_url=database_url))
     postgres.get_engine.cache_clear()
     postgres.get_sync_engine.cache_clear()
     yield
     with postgres.get_sync_engine().begin() as connection:
-        connection.execute(text("TRUNCATE documents CASCADE"))
+        connection.execute(text("TRUNCATE documents, conversations, ads CASCADE"))
     postgres.get_sync_engine().dispose()
     postgres.get_engine.cache_clear()
     postgres.get_sync_engine.cache_clear()

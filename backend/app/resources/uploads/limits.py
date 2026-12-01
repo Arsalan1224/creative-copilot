@@ -24,7 +24,11 @@ class UploadSizeLimit:
         self.app = app
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] == "http" and scope["method"] == "POST" and scope["path"] == "/uploads":
+        if (
+            scope["type"] == "http"
+            and scope["method"] == "POST"
+            and scope["path"].endswith("/uploads")
+        ):
             error = _check(Headers(scope=scope).get("content-length"))
             if error:
                 response = error_response(error.status_code, error.code, error.message)

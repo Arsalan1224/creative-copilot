@@ -104,6 +104,10 @@ async def aggregate_metrics(session: AsyncSession, query: AggregateQuery) -> Agg
     )
 
 
+async def list_campaigns(session: AsyncSession) -> list[str]:
+    return list(await session.scalars(select(_c.campaign).distinct().order_by(_c.campaign)))
+
+
 def _dates(filters: AdFilters) -> tuple[date | None, date | None]:
     if filters.period:
         return resolve_period(filters.period, today())

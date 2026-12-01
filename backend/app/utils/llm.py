@@ -11,7 +11,7 @@ from app.config import Settings, get_settings
 
 TIMEOUT_S = 60
 EMBEDDING_TIMEOUT_S = 30
-MAX_RETRIES = 2
+MAX_RETRIES = 2  # after the first try
 
 
 class MissingSettingError(RuntimeError):
@@ -36,7 +36,7 @@ def _gemini(settings: Settings, model: str | None, thinking: bool) -> BaseChatMo
         api_key=settings.gemini_api_key,
         thinking_config=thinking_config,
         timeout=TIMEOUT_S,
-        max_retries=MAX_RETRIES,
+        max_retries=MAX_RETRIES + 1,  # Gemini counts the first try too
     )
 
 
