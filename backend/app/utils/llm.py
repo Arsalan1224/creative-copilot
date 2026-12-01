@@ -1,5 +1,7 @@
 """Builds chat and embedding models from settings. Nothing else names a provider."""
 
+from google.genai import Client
+from google.genai.types import HttpOptions
 from langchain_core.embeddings import Embeddings
 from langchain_core.language_models import BaseChatModel
 from langchain_google_genai import ChatGoogleGenerativeAI, GoogleGenerativeAIEmbeddings
@@ -8,6 +10,7 @@ from langchain_openai import ChatOpenAI
 from app.config import Settings, get_settings
 
 TIMEOUT_S = 60
+EMBEDDING_TIMEOUT_S = 30
 MAX_RETRIES = 2
 
 
@@ -56,15 +59,18 @@ def _openai_compatible(settings: Settings, model: str | None) -> BaseChatModel:
 
 def get_embeddings() -> Embeddings:
     settings = get_settings()
-    if settings.embedding_provider == "local":
-        # fastembed is added with document ingestion in Phase 2.
-        raise NotImplementedError("EMBEDDING_PROVIDER=local is not available yet")
     _require(settings, "gemini_api_key")
-    return GoogleGenerativeAIEmbeddings(
+    embeddings = GoogleGenerativeAIEmbeddings(
         model=settings.embedding_model,
         api_key=settings.gemini_api_key,
         output_dimensionality=settings.embedding_dim,
     )
+    # The library has no working timeout setting, so a hung service would block for ever.
+    embeddings.client = Client(
+        api_key=settings.gemini_api_key.get_secret_value(),
+        http_options=HttpOptions(timeout=EMBEDDING_TIMEOUT_S * 1000),
+    )
+    return embeddings
 
 
 def _require(settings: Settings, *names: str) -> None:

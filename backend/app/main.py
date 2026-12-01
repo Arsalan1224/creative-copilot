@@ -8,8 +8,11 @@ from redis.asyncio import Redis
 
 from app.config import get_settings
 from app.resources.health.views import router as health_router
+from app.resources.uploads.limits import UploadSizeLimit
+from app.resources.uploads.views import router as uploads_router
 from app.utils.db.postgres import get_engine
 from app.utils.db.psycopg_pool import create_pool
+from app.utils.errors import UnexpectedErrors, register_error_handlers
 from app.utils.langfuse_client import get_langfuse
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -34,13 +37,18 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Creative Copilot API", lifespan=lifespan)
+    # The last one added is the outermost: CORS headers are put on error responses too.
+    app.add_middleware(UploadSizeLimit)
+    app.add_middleware(UnexpectedErrors)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=get_settings().cors_origin_list,
         allow_methods=["*"],
         allow_headers=["*"],
     )
+    register_error_handlers(app)
     app.include_router(health_router)
+    app.include_router(uploads_router)
     return app
 
 

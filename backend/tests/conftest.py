@@ -11,10 +11,12 @@ from urllib.parse import urlsplit, urlunsplit
 import psycopg
 import pytest
 import pytest_asyncio
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.config import Settings, get_settings
+from app.utils.db import postgres
 
 LOCAL_HOSTS = {"db", "localhost", "127.0.0.1"}
 TEST_DB = "copilot_test"
@@ -57,3 +59,17 @@ async def session(database_url: str) -> AsyncIterator[AsyncSession]:
             yield session
         await transaction.rollback()
     await engine.dispose()
+
+
+@pytest.fixture
+def db(database_url: str, monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """For code that commits by itself: points the app at the test database, emptied afterwards."""
+    monkeypatch.setattr(postgres, "get_settings", lambda: Settings(database_url=database_url))
+    postgres.get_engine.cache_clear()
+    postgres.get_sync_engine.cache_clear()
+    yield
+    with postgres.get_sync_engine().begin() as connection:
+        connection.execute(text("TRUNCATE documents CASCADE"))
+    postgres.get_sync_engine().dispose()
+    postgres.get_engine.cache_clear()
+    postgres.get_sync_engine.cache_clear()

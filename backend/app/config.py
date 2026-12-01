@@ -37,13 +37,22 @@ class Settings(BaseSettings):
     openai_compatible_chat_model: str | None = None
     openai_compatible_judge_model: str | None = None
 
-    embedding_provider: Literal["gemini", "local"] = "gemini"
     embedding_model: str = "gemini-embedding-001"
     embedding_dim: int = 768
+
+    # Vercel accepts requests up to 4.5 MB, so set 4 there.
+    max_upload_mb: int = 10
+    # Drops passages that are clearly unrelated. It can not prove that a topic is covered: in our
+    # tests real answers scored from 0.65, but some uncovered questions reached 0.69.
+    min_similarity: float = 0.61
 
     langfuse_public_key: str | None = None
     langfuse_secret_key: SecretStr | None = None
     langfuse_base_url: str = "https://cloud.langfuse.com"
+
+    @property
+    def max_upload_bytes(self) -> int:
+        return self.max_upload_mb * 1024 * 1024
 
     @property
     def psycopg_url(self) -> str:

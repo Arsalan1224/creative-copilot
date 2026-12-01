@@ -1,9 +1,13 @@
+import logging
+
 from celery import Celery
 from celery.signals import worker_ready
 
 from app.config import get_settings
+from app.resources.ingestion import jobs
 from app.utils.langfuse_client import get_langfuse
 
+logger = logging.getLogger(__name__)
 _settings = get_settings()
 
 celery_app = Celery(
@@ -22,7 +26,10 @@ celery_app.conf.update(
     broker_connection_retry_on_startup=True,
     timezone="UTC",
 )
-if not _settings.uses_redis:
+if _settings.uses_redis:
+    # A message whose worker disappeared is delivered again after this time, not after an hour.
+    celery_app.conf.broker_transport_options = {"visibility_timeout": 900}
+else:
     # Hosted queue: keep a message hidden while its task may still be running.
     celery_app.conf.broker_transport_options = {"lease_duration": 300}
 
@@ -30,3 +37,9 @@ if not _settings.uses_redis:
 @worker_ready.connect
 def _on_ready(**_) -> None:
     get_langfuse()  # logs the "tracing is off" warning when keys are missing
+    from app.worker.tasks import enqueue_document
+
+    try:
+        jobs.recover_unfinished(enqueue_document, queued_stale_s=10)
+    except Exception:  # the worker must start anyway; a status check recovers later
+        logger.exception("Recovery of stuck documents failed")

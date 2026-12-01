@@ -1,3 +1,6 @@
+import socket
+import time
+
 import pytest
 from langchain_google_genai import ChatGoogleGenerativeAI
 from langchain_openai import ChatOpenAI
@@ -55,3 +58,17 @@ def test_embeddings_need_the_gemini_key_whichever_llm_answers(use):
     use(**BOTH | {"llm_provider": "openai_compatible", "gemini_api_key": None})
     with pytest.raises(llm.MissingSettingError, match="GEMINI_API_KEY"):
         llm.get_embeddings()
+
+
+def test_a_hung_embedding_service_is_given_up_on(use, monkeypatch):
+    use(**BOTH)
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen()  # accepts connections and never answers
+        url = f"http://127.0.0.1:{server.getsockname()[1]}"
+        monkeypatch.setenv("GOOGLE_GEMINI_BASE_URL", url)
+        monkeypatch.setattr(llm, "EMBEDDING_TIMEOUT_S", 1)
+        started = time.monotonic()
+        with pytest.raises(Exception, match="timed out|Timeout"):
+            llm.get_embeddings().embed_documents(["text"])
+        assert time.monotonic() - started < 10

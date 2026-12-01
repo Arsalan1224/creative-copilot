@@ -11,8 +11,11 @@ dependencies = [
     "langchain-google-genai",
     "langchain-openai",
     "langfuse",
+    "pgvector",
     "psycopg[binary,pool]",
     "pydantic-settings",
+    "pypdf[crypto]",
+    "python-multipart",
     "redis",
     "sqlalchemy[asyncio]",
     "tzdata",
@@ -20,7 +23,13 @@ dependencies = [
 ]
 
 [dependency-groups]
-dev = ["httpx", "pytest", "pytest-asyncio", "ruff"]
+dev = [
+    "fpdf2",
+    "httpx",
+    "pytest",
+    "pytest-asyncio",
+    "ruff",
+]
 
 [tool.uv]
 package = false

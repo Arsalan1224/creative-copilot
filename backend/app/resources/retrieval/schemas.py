@@ -1,0 +1,19 @@
+from uuid import UUID
+
+from pydantic import BaseModel
+
+
+class Passage(BaseModel):
+    chunk_id: UUID
+    document_id: UUID
+    filename: str
+    location: str  # "page 3" or "lines 12–20"
+    section: str | None
+    similarity: float
+    text: str
+
+
+class SearchResult(BaseModel):
+    passages: list[Passage]
+    # How close the best candidate was, even if it was not close enough to be returned.
+    best_similarity: float | None

@@ -5,6 +5,8 @@ from alembic import context
 from sqlalchemy import Connection
 
 from app.resources.ads import models as ads_models  # noqa: F401
+from app.resources.ingestion import models as ingestion_models  # noqa: F401
+from app.resources.uploads import models as uploads_models  # noqa: F401
 from app.utils.db.base_model import Base
 from app.utils.db.postgres import get_engine
 
